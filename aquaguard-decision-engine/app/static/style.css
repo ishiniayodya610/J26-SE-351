@@ -407,6 +407,25 @@ body {
   border-color: var(--border-highlight);
 }
 
+.btn-scenario-mini {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.55rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-scenario-mini:hover {
+  background: rgba(0, 242, 254, 0.15);
+  border-color: var(--primary-cyan);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
 .fish-item-card {
   background: rgba(7, 12, 24, 0.6);
   border: 1px solid var(--border-subtle);

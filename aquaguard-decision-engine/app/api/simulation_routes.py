@@ -71,9 +71,11 @@ def simulate_change(request: SimulationRequest):
         print(f"Failed to push simulation to Firebase: {e}")
 
     return {
+        "status": result.get("status", "APPROVED"),
         "before": {"esi": result.get("esi_before")},
         "after": {"esi": result.get("esi_after")},
         "difference": result.get("difference", {}),
         "recommendation": result.get("recommendation", ""),
         "explanation": result.get("explanation", ""),
+        "violations": result.get("violations", []),
     }

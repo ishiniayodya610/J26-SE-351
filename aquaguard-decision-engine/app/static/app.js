@@ -54,6 +54,10 @@ function switchTab(tabId) {
 
   const activeBtn = document.getElementById(`tab-btn-${tabId.replace('tab-', '')}`);
   if (activeBtn) activeBtn.classList.add('active');
+
+  if (tabId === 'tab-whatif' || tabId === 'tab-simulation') {
+    syncSimulationInputsFromMain();
+  }
 }
 
 // Fetch Species Biological Catalog from API
@@ -824,8 +828,50 @@ function setupWhatIfDefaults() {
   renderSimProposedFish();
 }
 
+function syncSimulationInputsFromMain() {
+  const volIn = document.getElementById('input-volume');
+  const tempIn = document.getElementById('input-temp');
+  const phIn = document.getElementById('input-ph');
+  const tdsIn = document.getElementById('input-tds');
+
+  const simVol = document.getElementById('sim-base-vol');
+  const simTemp = document.getElementById('sim-base-temp');
+  const simPh = document.getElementById('sim-base-ph');
+  const simTds = document.getElementById('sim-base-tds');
+  const volVal = document.getElementById('sim-vol-val');
+
+  if (volIn && simVol) {
+    simVol.value = volIn.value;
+    if (volVal) volVal.textContent = `${volIn.value}L`;
+  }
+  if (tempIn && simTemp) simTemp.value = tempIn.value;
+  if (phIn && simPh) simPh.value = phIn.value;
+  if (tdsIn && simTds) simTds.value = tdsIn.value;
+
+  renderSimCurrentFish();
+}
+
+function loadSimulationScenario(type) {
+  if (type === 'compatible') {
+    proposedFishPopulation = [
+      { species_id: 'corydoras_aeneus', common_name: 'Corydoras (Bronze Cory)', male: 2, female: 2 }
+    ];
+  } else if (type === 'predator') {
+    proposedFishPopulation = [
+      { species_id: 'betta_splendens', common_name: 'Betta splendens (Siamese Fighting Fish)', male: 1, female: 0 }
+    ];
+  } else if (type === 'overstock') {
+    proposedFishPopulation = [
+      { species_id: 'corydoras_aeneus', common_name: 'Corydoras (Bronze Cory)', male: 30, female: 30 }
+    ];
+  }
+  renderSimProposedFish();
+  runWhatIfSimulation();
+}
+
 function renderSimCurrentFish() {
   const container = document.getElementById('sim-current-fish-list');
+  if (!container) return;
   container.innerHTML = '';
   currentFishPopulation.forEach((f, idx) => {
     const item = document.createElement('div');
@@ -843,6 +889,7 @@ function renderSimCurrentFish() {
 
 function renderSimProposedFish() {
   const container = document.getElementById('sim-proposed-fish-list');
+  if (!container) return;
   container.innerHTML = '';
   proposedFishPopulation.forEach((f, idx) => {
     const item = document.createElement('div');
@@ -886,6 +933,12 @@ function addProposedFishRow() {
 }
 
 async function runWhatIfSimulation() {
+  const simBtn = document.getElementById('btn-run-simulation') || document.querySelector('button[onclick="runWhatIfSimulation()"]');
+  if (simBtn) {
+    simBtn.innerHTML = '<span>⏳</span> SIMULATING HYPOTHETICAL STATE...';
+    simBtn.disabled = true;
+  }
+
   const baseFish = currentFishPopulation.map(f => ({ ...f }));
   // Combined proposed population = current fish + added proposed fish
   const mergedMap = {};
@@ -966,6 +1019,17 @@ async function runWhatIfSimulation() {
     renderSimulationResult(result);
   } catch (err) {
     console.error('What-If simulation failed:', err);
+    const wrapper = document.getElementById('simulation-result-wrapper');
+    if (wrapper) {
+      wrapper.style.display = 'block';
+      const expl = document.getElementById('sim-explanation-text');
+      if (expl) expl.textContent = 'Network or backend error executing simulation. Please check server logs.';
+    }
+  } finally {
+    if (simBtn) {
+      simBtn.innerHTML = '<span>🔮</span> RUN WHAT-IF SIMULATION';
+      simBtn.disabled = false;
+    }
   }
 }
 
@@ -973,9 +1037,10 @@ function renderSimulationResult(result) {
   const wrapper = document.getElementById('simulation-result-wrapper');
   wrapper.style.display = 'block';
 
-  const isApproved = result.status === 'APPROVED';
-  const before = result.before?.esi || 0.0;
-  const after = result.after?.esi !== null && result.after?.esi !== undefined ? result.after.esi : 0.0;
+  // Explicit approval check: status is APPROVED, or if status missing check valid after ESI
+  const isApproved = result.status === 'APPROVED' || (result.status === undefined && result.after?.esi !== null && result.after?.esi !== undefined);
+  const before = typeof result.before?.esi === 'number' ? result.before.esi : 0.0;
+  const after = typeof result.after?.esi === 'number' ? result.after.esi : 0.0;
   const diff = result.difference?.esi_change !== undefined ? result.difference.esi_change : (after - before);
 
   document.getElementById('sim-esi-before').textContent = before.toFixed(2);
@@ -984,22 +1049,35 @@ function renderSimulationResult(result) {
   const deltaVal = document.getElementById('sim-delta-val');
   const deltaBanner = document.getElementById('sim-delta-banner');
   const impactTag = document.getElementById('sim-impact-tag');
+  const explEl = document.getElementById('sim-explanation-text');
+  const recEl = document.getElementById('sim-recommendation-text');
+  const recCallout = document.getElementById('sim-rec-callout');
 
   if (isApproved) {
     const sign = diff >= 0 ? '+' : '';
     deltaVal.textContent = `${sign}${diff.toFixed(2)}`;
     deltaVal.style.color = diff >= 0 ? 'var(--accent-teal)' : 'var(--accent-amber)';
-    impactTag.textContent = `STABILITY IMPACT: ${result.difference?.stability_impact || (diff >= 0 ? 'IMPROVED' : 'REDUCED')}`;
+    const impactWord = (result.difference?.stability_impact || (diff >= 0 ? 'Improved' : 'Reduced')).toUpperCase();
+    impactTag.textContent = `STABILITY IMPACT: ${impactWord}`;
     deltaBanner.style.borderColor = diff >= 0 ? 'var(--accent-teal)' : 'var(--accent-amber)';
+    if (recCallout) recCallout.style.borderColor = 'rgba(0, 242, 254, 0.3)';
+
+    explEl.innerHTML = `<strong>Simulation Outcome:</strong> ${result.explanation || `Ecosystem Stability Index changed by ${diff.toFixed(2)}.`}`;
+    recEl.textContent = result.recommendation || 'The proposed population addition is biologically compatible with the existing ecosystem.';
   } else {
     deltaVal.textContent = 'REJECTED';
     deltaVal.style.color = 'var(--accent-rose)';
     impactTag.textContent = 'PROPOSED STATE FAILS CSP GATEKEEPER';
     deltaBanner.style.borderColor = 'var(--accent-rose)';
-  }
+    if (recCallout) recCallout.style.borderColor = 'rgba(244, 63, 94, 0.5)';
 
-  document.getElementById('sim-explanation-text').textContent = result.explanation || '';
-  document.getElementById('sim-recommendation-text').textContent = result.recommendation || '';
+    const v = (result.violations && result.violations[0]) || {};
+    const ruleInfo = v.rule_id ? `[${v.rule_id}] ` : '';
+    const reasonInfo = result.explanation || 'Proposed population violates hard biological compatibility constraints.';
+
+    explEl.innerHTML = `<span style="color: var(--accent-rose); font-weight: 700;">⚠️ CSP Constraint Violation:</span> ${ruleInfo}${reasonInfo}`;
+    recEl.innerHTML = `<strong>Recommended Husbandry Action:</strong> ${result.recommendation || 'Maintain separate aquariums or adjust tank capacity before introducing this species.'}`;
+  }
 }
 
 // ---------------- 100-SCENARIO BENCHMARK SUITE (Tab 3) ----------------

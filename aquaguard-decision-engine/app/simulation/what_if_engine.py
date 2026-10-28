@@ -31,8 +31,13 @@ def simulate_population_change(aquarium, telemetry, current_fish, proposed_fish,
             "status": "REJECTED",
             "esi_before": esi_before,
             "esi_after": None,
+            "difference": {
+                "esi_change": 0.0,
+                "stability_impact": "REJECTED",
+            },
             "explanation": xai_output["reason"],
             "recommendation": xai_output["recommendation"],
+            "violations": [new_csp],
         }
 
     # Handle CSP Pass (Calculate new FIS stability)

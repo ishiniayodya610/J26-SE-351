@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AquaGuard AI — Decision Engine Interactive Showcase</title>
-  <link rel="stylesheet" href="/static/style.css?v=2.5">
+  <link rel="stylesheet" href="/static/style.css?v=2.7">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐠</text></svg>">
 </head>
 <body>
@@ -638,7 +638,14 @@
 
         <!-- Right: Proposed Tank -->
         <div class="glass-panel">
-          <h3 class="section-title" style="font-size: 1.05rem; color: var(--accent-teal);">2️⃣ Proposed Population Addition</h3>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
+            <h3 class="section-title" style="font-size: 1.05rem; color: var(--accent-teal); margin-bottom: 0;">2️⃣ Proposed Population Addition</h3>
+            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+              <button class="btn-scenario-mini" onclick="loadSimulationScenario('compatible')" title="Add compatible Corydoras">✓ Compatible</button>
+              <button class="btn-scenario-mini" onclick="loadSimulationScenario('predator')" title="Introduce aggressive Betta">⚠️ Incompatible</button>
+              <button class="btn-scenario-mini" onclick="loadSimulationScenario('overstock')" title="Overstock tank">🛑 Overstock</button>
+            </div>
+          </div>
           <div class="form-group">
             <label class="form-label">Select Species to Introduce:</label>
             <div class="species-adder">
@@ -653,7 +660,7 @@
           </div>
 
           <div style="margin-top: 1.5rem;">
-            <button class="btn-primary" style="width: 100%; padding: 1rem;" onclick="runWhatIfSimulation()">
+            <button class="btn-primary" id="btn-run-simulation" style="width: 100%; padding: 1rem;" onclick="runWhatIfSimulation()">
               <span>🔮</span> RUN WHAT-IF SIMULATION
             </button>
           </div>
@@ -952,6 +959,6 @@
 
   </main>
 
-  <script src="/static/app.js?v=2.5"></script>
+  <script src="/static/app.js?v=2.7"></script>
 </body>
 </html>

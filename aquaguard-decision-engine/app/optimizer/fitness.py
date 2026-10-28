@@ -3,7 +3,7 @@ Multi-objective fitness functions and constraint penalties for DEAP genetic algo
 Phase 6: The Dynamic Population Optimizer.
 """
 
-from typing import Tuple, List, Dict, Any
+from typing import Tuple, List, Dict, Any, Optional
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -62,9 +62,10 @@ def evaluate_fitness(
     telemetry: Any,
     species_db: Dict[str, Any],
     fuzzy_engine_func: Any,
+    current_population: Optional[List[Any]] = None,
 ) -> Tuple[float]:
     """
-    Fitness = (w1 * ESI) + (w2 * Breeding) - (w3 * Bioload) - (w4 * Territory).
+    Fitness = (w1 * ESI) + (w2 * Breeding) - (w3 * Bioload) - (w4 * Territory) - Churn.
     """
     # Weights
     w1, w2, w3, w4 = 0.4, 0.3, 0.2, 0.1
@@ -93,8 +94,15 @@ def evaluate_fitness(
     # 4. Territorial Overlap Penalty (Simplified for Phase 6)
     territory_penalty = calculate_territorial_overlap(candidate_population, species_db)
 
+    # 5. Stability Preference (Breaks ties deterministically in favor of candidate closest to baseline count)
+    churn_penalty = 0.0
+    if current_population:
+        curr_total = sum(int(_get(f, "male", 0)) + int(_get(f, "female", 0)) for f in current_population)
+        cand_total = sum(int(_get(f, "male", 0)) + int(_get(f, "female", 0)) for f in candidate_population)
+        churn_penalty = abs(cand_total - curr_total) * 0.005
+
     # Final Fitness Calculation
-    fitness = (w1 * esi_score) + (w2 * breeding_score) - (w3 * bioload_penalty) - (w4 * territory_penalty)
+    fitness = (w1 * esi_score) + (w2 * breeding_score) - (w3 * bioload_penalty) - (w4 * territory_penalty) - churn_penalty
 
     # Return as a tuple because DEAP expects an iterable for fitness values
     return (fitness,)
