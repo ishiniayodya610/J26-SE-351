@@ -6,7 +6,9 @@ import {
   Camera, 
   AlertTriangle, 
   Sparkles, 
-  SlidersHorizontal 
+  SlidersHorizontal,
+  Fish,
+  User
 } from 'lucide-react-native';
 
 export default function TabLayout() {
@@ -42,44 +44,66 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Tank Health',
+          title: 'Live',
           headerTitle: 'AquaGuard • Live Telemetry',
           tabBarIcon: ({ color, size }) => <Activity color={color} size={20} />,
         }}
       />
       <Tabs.Screen
-        name="gatekeeper"
+        name="tanks"
         options={{
-          title: 'TinyML Edge',
-          headerTitle: 'Edge Impulse TinyML Gatekeeper',
-          tabBarIcon: ({ color, size }) => <Cpu color={color} size={20} />,
+          title: 'Tanks',
+          headerTitle: 'AquaGuard • My Aquariums',
+          tabBarIcon: ({ color, size }) => <Fish color={color} size={20} />,
         }}
       />
       <Tabs.Screen
         name="camera"
         options={{
           title: 'Vision',
-          headerTitle: 'Vision Monitor',
+          headerTitle: 'AquaGuard • Vision Monitor',
           tabBarIcon: ({ color, size }) => <Camera color={color} size={20} />,
         }}
       />
       <Tabs.Screen
         name="disease"
         options={{
-          title: 'Disease Risk',
-          headerTitle: 'Ammonia & Whitespot Predictor',
+          title: 'AI Health',
+          headerTitle: 'AquaGuard • AI Disease & Risk',
           tabBarIcon: ({ color, size }) => <AlertTriangle color={color} size={20} />,
+        }}
+      />
+      <Tabs.Screen
+        name="auth"
+        options={{
+          title: 'Account',
+          headerTitle: 'AquaGuard • User Profile',
+          tabBarIcon: ({ color, size }) => <User color={color} size={20} />,
+        }}
+      />
+      {/* Secondary & Diagnostic Screens (Accessible via in-app links & AI Suite Switcher) */}
+      <Tabs.Screen
+        name="gatekeeper"
+        options={{
+          href: null,
+          headerTitle: 'AquaGuard • TinyML Gatekeeper',
         }}
       />
       <Tabs.Screen
         name="xai"
         options={{
-          title: 'XAI Hub',
-          headerTitle: 'Explainable AI Root Cause Hub',
-          tabBarIcon: ({ color, size }) => <Sparkles color={color} size={20} />,
+          href: null,
+          headerTitle: 'AquaGuard • Explainable AI (XAI)',
         }}
       />
-      {/* Hide unused screens */}
+      {/* Non-tab modal and utility screens */}
+      <Tabs.Screen
+        name="provision"
+        options={{
+          href: null,
+          headerTitle: 'Pair ESP32 IoT Device',
+        }}
+      />
       <Tabs.Screen
         name="testbed"
         options={{
