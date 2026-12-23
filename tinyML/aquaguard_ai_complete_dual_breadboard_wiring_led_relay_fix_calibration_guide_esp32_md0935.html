@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AquaGuard AI — Complete Dual-Breadboard Wiring, LED Relay Fix &amp; Calibration Guide (ESP32 MD0935)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      padding-bottom: 64px;
+    }
+
+    .mono {
+      font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Sticky Top Header & 4-Tab Bar */
+    .topbar {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+    }
+    .topbar-inner {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 12px 18px 0 18px;
+    }
+    .topbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-badge {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff; display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 14px; flex-shrink: 0;
+    }
+    .brand h1 { font-size: 16.5px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--ink);
+      padding: 8px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-danger { background: var(--danger-soft); border-color: #fca5a5; color: #b91c1c; }
+    .btn-danger:hover { background: #fee2e2; }
+
+    .tab-bar { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .tab-bar::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      border: none; background: transparent; padding: 10px 16px;
+      font-size: 13.5px; font-weight: 700; color: var(--muted);
+      border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    .container { max-width: 1600px; margin: 0 auto; padding: 18px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px 20px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); margin-bottom: 16px;
+    }
+    .card-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .card-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 16px; }
+
+    /* 4 Golden Safety Rules */
+    .rules-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px; margin-bottom: 16px;
+    }
+    .rule-item {
+      background: var(--danger-soft); border: 1.5px solid #fca5a5;
+      border-radius: 12px; padding: 11px 14px; font-size: 12.2px; color: #7f1d1d;
+    }
+    .rule-item.highlight {
+      background: #fff1f2; border: 2px solid #dc2626;
+      box-shadow: 0 2px 10px rgba(220, 38, 38, 0.12);
+    }
+    .rule-item strong { display: block; font-size: 12.8px; margin-bottom: 3px; color: #991b1b; }
+
+    /* Filter Pills */
+    .pill-row { display: flex; flex-wrap: wrap; gap: 7px; }
+    .pill {
+      border: 1px solid var(--border); background: #f1f5f9; color: #334155;
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .pill:hover { background: #e2e8f0; }
+    .pill.active {
+      background: var(--primary); border-color: var(--primary); color: #fff;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    }
+    .pill.pill-led { border-color: #fca5a5; background: #fef2f2; color: #b91c1c; }
+    .pill.pill-led.active { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+    .toggle-label {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; background: #eff6ff; color: #1e40af; padding: 7px 12px;
+      border-radius: 10px; border: 1px solid #bfdbfe;
+    }
+    .toggle-label input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+
+    /* Step Details Banner */
+    .step-banner {
+      background: var(--primary-soft); border: 1px solid #bfdbfe; border-radius: 14px;
+      padding: 14px 18px; margin-bottom: 16px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .step-banner h3 { font-size: 14.5px; font-weight: 800; color: #1e3a8a; }
+    .step-banner p { font-size: 12.5px; color: #1e40af; margin-top: 3px; max-width: 920px; }
+    .step-check {
+      background: #fff; border: 1px solid #93c5fd; border-radius: 10px;
+      padding: 8px 12px; font-size: 12px; font-weight: 700; max-width: 440px;
+    }
+    .step-check span {
+      display: block; font-size: 10px; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--primary); margin-bottom: 2px;
+    }
+
+    /* Main SVG Canvas */
+    .svg-shell {
+      background: #fff;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 20px 20px;
+      border: 1px solid var(--border); border-radius: 14px;
+      overflow-x: auto; padding: 12px; margin-bottom: 16px;
+    }
+    .svg-shell svg {
+      display: block; width: 100%; height: auto; min-width: 1240px; user-select: none;
+    }
+    .step-group { transition: opacity 0.22s ease, filter 0.22s ease; }
+    .dimmed { opacity: 0.11 !important; filter: grayscale(75%); }
+    .wire-tip { cursor: pointer; }
+    .wire-tip:hover { filter: drop-shadow(0 0 4px rgba(37, 99, 235, 0.9)); }
+
+    /* Close-Up Spotlight Mini-SVGs */
+    .spotlight-card {
+      background: #fff; border: 1.5px solid var(--border); border-radius: 14px;
+      padding: 14px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .spotlight-card.featured {
+      border: 2.5px solid #dc2626;
+      background: linear-gradient(180deg, #fff5f5 0%, #ffffff 30%);
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.1);
+    }
+    .spotlight-card svg {
+      width: 100%; height: auto; display: block; border-radius: 10px;
+      background: #f8fafc; border: 1px solid #e2e8f0;
+    }
+    .spotlight-note { font-size: 12px; color: #334155; line-height: 1.5; }
+
+    #tooltip {
+      position: fixed; z-index: 100; pointer-events: none; display: none;
+      background: #0f172a; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 10px; padding: 10px 13px; font-size: 12px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.28); max-width: 400px;
+    }
+    #tooltip .tt-t { font-weight: 800; color: #38bdf8; margin-bottom: 3px; }
+    #tooltip .tt-r { color: #e2e8f0; margin-top: 2px; }
+
+    /* Pin Strip */
+    .pin-strip-wrap { overflow-x: auto; padding-bottom: 6px; }
+    .pin-strip {
+      display: grid; grid-template-columns: repeat(15, minmax(82px, 1fr));
+      gap: 6px; min-width: 1240px;
+    }
+    .pin-cell {
+      border-radius: 10px; padding: 8px 6px; text-align: center;
+      border: 1.5px solid var(--border); background: #f8fafc;
+    }
+    .pin-cell .p-col { font-size: 10px; font-weight: 700; color: var(--muted); }
+    .pin-cell .p-name { font-size: 13px; font-weight: 800; margin: 2px 0; }
+    .pin-cell .p-role { font-size: 9.8px; font-weight: 700; line-height: 1.25; }
+    .p-pwr { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+    .p-3v3 { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
+    .p-gnd { background: #e2e8f0; border-color: #94a3b8; color: #0f172a; }
+    .p-ana { background: #f3e8ff; border-color: #c4b5fd; color: #5b21b6; }
+    .p-i2c { background: #f0fdfa; border-color: #5eead4; color: #0f766e; }
+    .p-dig { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+    .p-led { background: #fff1f2; border-color: #f87171; color: #b91c1c; }
+    .p-btn { background: #fefce8; border-color: #fde047; color: #854d0e; }
+    .p-spare { background: #f8fafc; border-color: #e2e8f0; color: #94a3b8; }
+
+    /* Badges & Tables */
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+    .b-5v { background: #fee2e2; color: #b91c1c; }
+    .b-dig { background: #dbeafe; color: #1d4ed8; }
+    .b-ok  { background: #dcfce7; color: #166534; }
+
+    .color-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 700; padding: 2px 8px;
+      border-radius: 999px; background: #f1f5f9; border: 1px solid var(--border);
+    }
+    .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,0.18); }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+    th {
+      background: #f8fafc; color: var(--muted); font-size: 11px;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 10px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+    td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    tr:hover td { background: #f8fafc; }
+    tr.row-done td { opacity: 0.52; text-decoration: line-through; }
+    tr.row-done td:first-child { text-decoration: none; opacity: 1; }
+    input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+
+    .progress-track { width: 100%; height: 11px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 8px 0 14px 0; }
+    .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #059669); transition: width 0.25s ease; }
+
+    /* TAB 3: Interactive OLED Simulator + Live Hardware Red LEDs */
+    .sim-box {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 18px; align-items: center; background: #f8fafc;
+      border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 18px;
+    }
+    .oled-bezel {
+      background: #0f172a; border: 4px solid #334155; border-radius: 14px;
+      padding: 14px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+      max-width: 390px; width: 100%; margin: 0 auto;
+    }
+    .oled-pins-label {
+      text-align: center; font-size: 10px; font-weight: 800; color: #94a3b8;
+      margin-bottom: 8px; letter-spacing: 1px;
+    }
+    .oled-screen {
+      background: #020617; border: 1.5px solid #1e293b; border-radius: 6px;
+      padding: 12px 14px; min-height: 158px; color: #38bdf8;
+      font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+      display: flex; flex-direction: column; justify-content: space-between;
+      text-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+    }
+    .oled-top {
+      display: flex; justify-content: space-between; font-size: 11px; font-weight: 800;
+      color: #facc15; border-bottom: 1px dashed #1e293b; padding-bottom: 5px; margin-bottom: 6px;
+    }
+    .oled-body { font-size: 13px; line-height: 1.48; white-space: pre-line; color: #e0f2fe; }
+    .oled-foot {
+      font-size: 10.5px; color: #38bdf8; border-top: 1px dashed #1e293b;
+      padding-top: 5px; margin-top: 6px; display: flex; justify-content: space-between;
+    }
+
+    .hw-leds-row {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;
+      max-width: 390px; width: 100%; margin-left: auto; margin-right: auto;
+    }
+    .hw-led-card {
+      background: #0f172a; border: 1.5px solid #334155; border-radius: 10px;
+      padding: 9px 11px; display: flex; align-items: center; gap: 10px; color: #f8fafc;
+    }
+    .led-bulb {
+      width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+      background: #450a0a; border: 2px solid #7f1d1d;
+      transition: all 0.2s ease;
+    }
+    .led-bulb.on {
+      background: radial-gradient(circle at 35% 35%, #fca5a5, #ef4444 55%, #b91c1c);
+      border-color: #fecaca;
+      box-shadow: 0 0 12px #ef4444, 0 0 22px rgba(239, 68, 68, 0.65);
+    }
+    .hw-led-info { font-size: 11px; line-height: 1.3; }
+    .hw-led-info strong { display: block; font-size: 11.5px; color: #f8fafc; }
+    .hw-led-info span { color: #94a3b8; font-size: 10px; }
+
+    .sim-controls { display: flex; flex-direction: column; gap: 12px; }
+    .sim-btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .tactile-card {
+      background: #fff; border: 1.5px solid var(--border); border-radius: 12px;
+      padding: 10px; text-align: center; display: flex; flex-direction: column; gap: 6px;
+    }
+    .tactile-cap {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: #1e293b; border: 4px solid #94a3b8;
+      margin: 2px auto; box-shadow: 0 3px 0 #0f172a;
+    }
+    .tactile-name { font-size: 12px; font-weight: 800; color: var(--ink); }
+    .tactile-pin { font-size: 10.5px; color: var(--primary); font-weight: 700; }
+    .sim-act-btn {
+      border: 1px solid var(--border); background: #f1f5f9; color: var(--ink);
+      padding: 6px 8px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .sim-act-btn:hover { background: #e2e8f0; }
+    .sim-act-btn.hold { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+    .sim-act-btn.hold:hover { background: #dbeafe; }
+    .sim-status-row {
+      background: #fff; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 12px;
+    }
+
+    /* TAB 4: Safety Audit */
+    .all-clear-banner {
+      display: none; background: var(--ok-soft); border: 2px solid #34d399; color: #065f46;
+      border-radius: 12px; padding: 14px 18px; font-size: 14.5px; font-weight: 800;
+      margin-bottom: 16px; text-align: center;
+    }
+    .all-clear-banner.show { display: block; }
+    .gate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+    .gate-card {
+      border: 1.5px solid var(--border); border-radius: 14px; padding: 14px 16px;
+      background: #f8fafc; display: flex; align-items: flex-start; gap: 12px;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .gate-card.gate-new { border-color: #fca5a5; background: #fff5f5; }
+    .gate-card:hover { border-color: #93c5fd; background: var(--primary-soft); }
+    .gate-card.passed { border-color: #34d399; background: var(--ok-soft); }
+    .gate-title { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+    .gate-dial {
+      display: inline-block; margin: 5px 0; background: #dbeafe; color: #1e40af;
+      padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 800;
+    }
+    .gate-desc { font-size: 12px; color: #334155; }
+    .gate-pass { font-size: 12px; font-weight: 800; color: #047857; margin-top: 5px; }
+    .gate-fix { font-size: 11.5px; color: #b91c1c; margin-top: 3px; }
+
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; padding: 0; }
+      .tab-panel { display: block !important; page-break-after: always; }
+      .svg-shell { overflow: visible; border: 1px solid #cbd5e1; }
+      .svg-shell svg { min-width: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Floating Hover Tooltip -->
+  <div id="tooltip">
+    <div class="tt-t" id="ttT"></div>
+    <div class="tt-r" id="ttR"></div>
+    <div class="tt-r" id="ttM"></div>
+  </div>
+
+  <!-- Top Header & 4-Tab Bar -->
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="topbar-row">
+        <div class="brand">
+          <div class="brand-badge mono">AQ</div>
+          <div>
+            <h1>AquaGuard AI — Complete Dual-Breadboard Wiring, LED Relay Fix &amp; Calibration Guide (ESP32 MD0935)</h1>
+            <p>100% Continuous Pin-to-Pin Verified: <span class="mono">MD0935</span> &bull; <span class="mono">MD0415</span> &bull; <span class="mono">MD0838</span> &bull; <span class="mono">DM0056</span> &bull; <span class="mono">MD0094</span> &bull; 3&times;<span class="mono">BU0007</span> &bull; <strong style="color:#dc2626">2&times;Red LEDs (Active-LOW PNP Fix)</strong> &bull; 2&times;<span class="mono">MD0486</span> &bull; <span class="mono">RB0127</span> &bull; <span class="mono">1N4007</span> &bull; <span class="mono">S-10-5</span></p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="resetAllBtn">↺ Reset Checkboxes</button>
+          <button class="btn btn-primary" onclick="window.print()">🖨 Print / Save PDF</button>
+        </div>
+      </div>
+
+      <nav class="tab-bar" role="tablist">
+        <button class="tab-btn active" data-tab="tab-1">1. Complete Visual Wiring</button>
+        <button class="tab-btn" data-tab="tab-2">2. Pin-to-Pin Master Checklist</button>
+        <button class="tab-btn" data-tab="tab-3">3. Buttons &amp; Calibration Guide</button>
+        <button class="tab-btn" data-tab="tab-4">4. Safety Audit (9205A Multimeter)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: COMPLETE VISUAL WIRING                                       -->
+    <!-- =================================================================== -->
+    <section id="tab-1" class="tab-panel active">
+
+      <!-- 4 Golden Safety Rules -->
+      <div class="rules-grid">
+        <div class="rule-item">
+          <strong>🛑 Rule #1: Unplug VIN for Laptop USB-C</strong>
+          Always <strong>UNPLUG the dashed red wire at BB1 f2 (VIN)</strong> whenever your Laptop USB-C cable is plugged into the ESP32.
+        </div>
+        <div class="rule-item">
+          <strong>🛑 Rule #2: ONLY 10kΩ (RP0047) — Ban 4.7Ω!</strong>
+          Use <strong>ONLY bag RP0047 (10kΩ, Brown-Black-Orange-Gold)</strong> for R1, R2, and R3. Bag RP0008 (4.7Ω) will burn your sensor!
+        </div>
+        <div class="rule-item highlight">
+          <strong>🔴 Rule #3: Inline Red LEDs for Active-LOW Relays</strong>
+          Both <span class="mono">MD0486</span> relays are <strong>Active-LOW (PNP)</strong>. Wire a <strong>Red LED in series</strong> (<strong>Short Leg − / Flat Edge → ESP32</strong>; <strong>Long Leg + → Relay IN</strong>). Code: <span class="mono">LOW = ON, HIGH = OFF</span>. Power ESP32 &amp; Relays TOGETHER from S-10-5!
+        </div>
+        <div class="rule-item">
+          <strong>🛑 Rule #4: 1N4007 Silver Band → Col 42 (+)</strong>
+          On the black <span class="mono">1N4007</span> diode at <span class="mono">BB1 b42–b44</span>, the <strong>SILVER BAND MUST face Col 42 (Pump + / Relay 2 NO)</strong>; Plain Black to Col 44 (GND).
+        </div>
+      </div>
+
+      <!-- Step Filter Pills & Internal Metal Strips Toggle -->
+      <div class="card no-print">
+        <div class="card-head">
+          <div class="card-title"><span class="dot" style="background:var(--primary)"></span> Interactive Step Filter — Click Any Step to Highlight Its Exact Continuous Pin-to-Pin Paths</div>
+          <label class="toggle-label">
+            <input type="checkbox" id="metalStripsToggle" />
+            <span>Show Internal Breadboard Metal Strips</span>
+          </label>
+        </div>
+        <div class="pill-row" id="stepFilterRow">
+          <button class="pill active" data-step="all">All Steps</button>
+          <button class="pill" data-step="step1">1. Power Rails</button>
+          <button class="pill" data-step="step2">2. ESP32 Mount</button>
+          <button class="pill" data-step="step3">3. pH + 10kΩ Divider</button>
+          <button class="pill" data-step="step4">4. TDS Sensor</button>
+          <button class="pill" data-step="step5">5. DS18B20 Temp</button>
+          <button class="pill" data-step="step6">6. OLED Display</button>
+          <button class="pill" data-step="step7">7. 3× Tactile Buttons</button>
+          <button class="pill pill-led" data-step="step8">8. Red LEDs + Relays</button>
+          <button class="pill" data-step="step9">9. 1N4007 + Pump &amp; Heater</button>
+        </div>
+      </div>
+
+      <!-- Plain-English Current Step Wiring Banner -->
+      <div class="step-banner">
+        <div>
+          <h3 id="sdTitle">All Steps — Mathematically Exact Dual-Breadboard Pin-to-Pin Schematic</h3>
+          <p id="sdDesc">Every single wire is drawn continuously from exact pin/hole to exact pin/hole with dead-center hole dots, zero shortcuts, and haloed signal routing. Hover any wire or component for exact coordinates!</p>
+        </div>
+        <div class="step-check">
+          <span>Safety &amp; Verification Tip</span>
+          <div id="sdCheck">Test Steps 1–7 on Laptop USB first (pull VIN at BB1 f2). Verify Red LED 1 &amp; 2 click relays cleanly on GND and stay OFF on 3.3V before connecting 230V!</div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- MAIN SPACIOUS SVG: viewBox="0 0 1560 1380"                        -->
+      <!-- ================================================================= -->
+      <div class="svg-shell">
+        <svg id="mainSvg" viewBox="0 0 1560 1380" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="sh" x="-3%" y="-3%" width="106%" height="106%">
+              <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08" />
+            </filter>
+            <radialGradient id="redLedGlow" cx="35%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#fecaca" />
+              <stop offset="45%" stop-color="#ef4444" />
+              <stop offset="100%" stop-color="#991b1b" />
+            </radialGradient>
+          </defs>
+
+          <!-- Static Background & Breadboard Frame Layers -->
+          <g id="bbFrameLayer"></g>
+          <g id="metalStripsLayer" opacity="0" style="transition:opacity 0.25s ease"></g>
+          <g id="holesLayer"></g>
+
+          <!-- Step-Filtered Component & Wire Layers -->
+          <g id="step2Layer" class="step-group" data-step="step2"></g>
+          <g id="step1Layer" class="step-group" data-step="step1"></g>
+          <g id="step3Layer" class="step-group" data-step="step3"></g>
+          <g id="step4Layer" class="step-group" data-step="step4"></g>
+          <g id="step5Layer" class="step-group" data-step="step5"></g>
+          <g id="step6Layer" class="step-group" data-step="step6"></g>
+          <g id="step7Layer" class="step-group" data-step="step7"></g>
+          <g id="step8Layer" class="step-group" data-step="step8"></g>
+          <g id="step9Layer" class="step-group" data-step="step9"></g>
+          <!-- Top Power Bus Overlay so S-10-5 +5V & GND wires render visibly ABOVE the Relay/SMPS cards -->
+          <g id="step1BusLayer" class="step-group" data-step="step1"></g>
+        </svg>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- 4 CRISP BEGINNER CLOSE-UP SPOTLIGHT CARDS                         -->
+      <!-- ================================================================= -->
+      <div class="card-head" style="margin-top:6px">
+        <div class="card-title"><span class="dot" style="background:#dc2626"></span> 4 Beginner Close-Up Wiring Spotlights — Double-Check These Before Powering On!</div>
+      </div>
+      <div class="grid-4">
+        <!-- Spotlight 1: Active-LOW (PNP) Inline Red LED Fix -->
+        <div class="spotlight-card featured">
+          <div class="card-title" style="font-size:14px;color:#b91c1c"><span class="dot" style="background:#dc2626"></span> 1. Active-LOW (PNP) Inline Red LED Fix</div>
+          <svg viewBox="0 0 380 210" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="8" width="364" height="102" rx="8" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6" />
+            <text x="190" y="25" text-anchor="middle" font-size="9.8" font-weight="800" fill="#991b1b">FLAT EDGE / SHORT LEG (−) → ESP32 | LONG LEG (+) → RELAY IN</text>
+            <rect x="18" y="40" width="84" height="44" rx="6" fill="#0f172a" />
+            <text x="60" y="59" text-anchor="middle" font-size="9.5" font-weight="800" fill="#38bdf8" class="mono">ESP32</text>
+            <text x="60" y="74" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc" class="mono">D26 / D27</text>
+            <line x1="102" y1="62" x2="158" y2="62" stroke="#0f172a" stroke-width="3.5" />
+            <text x="130" y="53" text-anchor="middle" font-size="8.5" font-weight="800" fill="#0f172a">Short (−)</text>
+            <text x="130" y="77" text-anchor="middle" font-size="8" font-weight="700" fill="#475569">Flat Edge</text>
+            <rect x="158" y="45" width="6" height="34" rx="1" fill="#7f1d1d" />
+            <circle cx="190" cy="62" r="19" fill="url(#redLedGlow)" stroke="#991b1b" stroke-width="1.8" />
+            <text x="190" y="66" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">1.8V</text>
+            <line x1="209" y1="62" x2="274" y2="62" stroke="#dc2626" stroke-width="3.5" />
+            <text x="242" y="53" text-anchor="middle" font-size="8.5" font-weight="800" fill="#dc2626">Long (+)</text>
+            <text x="242" y="77" text-anchor="middle" font-size="8" font-weight="700" fill="#991b1b">Anode</text>
+            <rect x="274" y="40" width="88" height="44" rx="6" fill="#2563eb" />
+            <text x="318" y="59" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff" class="mono">MD0486</text>
+            <text x="318" y="74" text-anchor="middle" font-size="9" font-weight="800" fill="#fef08a" class="mono">Relay IN</text>
+            <text x="190" y="102" text-anchor="middle" font-size="8.6" font-weight="800" fill="#991b1b">LED 1: BB1 h19(−)→h21(+) | LED 2: BB1 h23(−)→h25(+)</text>
+
+            <rect x="8" y="118" width="364" height="84" rx="8" fill="#f8fafc" stroke="#cbd5e1" />
+            <text x="18" y="136" font-size="9.3" font-weight="800" fill="#065f46">• 3.3V (HIGH) + 1.8V = 5.1V → 0mA Leak → 100% OFF!</text>
+            <text x="18" y="153" font-size="9.3" font-weight="800" fill="#dc2626">• 0.0V (LOW) + 1.8V = 1.8V → Firm CLICK + Red LED ON!</text>
+            <text x="18" y="170" font-size="8.8" font-weight="800" fill="#1e3a8a" class="mono">setup(): digitalWrite(PIN, HIGH); pinMode(PIN, OUTPUT);</text>
+            <text x="18" y="188" font-size="8.8" font-weight="800" fill="#b91c1c">⚠ Power-Together Rule: Power ESP32 &amp; Relays from S-10-5!</text>
+          </svg>
+          <div class="spotlight-note">
+            Both Red LEDs also act as live hardware indicators whenever the Heater or Pump is active!
+          </div>
+        </div>
+
+        <!-- Spotlight 2: 1N4007 Black Flyback Diode -->
+        <div class="spotlight-card">
+          <div class="card-title" style="font-size:14px"><span class="dot" style="background:#0f172a"></span> 2. 1N4007 Flyback Diode (✓ vs ✗)</div>
+          <svg viewBox="0 0 380 210" xmlns="http://www.w3.org/2000/svg">
+            <rect x="10" y="10" width="360" height="88" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.8" />
+            <text x="22" y="28" font-size="10.2" font-weight="800" fill="#065f46">✓ CORRECT — Safe Flyback Protection</text>
+            <line x1="60" y1="54" x2="125" y2="54" stroke="#dc2626" stroke-width="4.5" />
+            <line x1="235" y1="54" x2="300" y2="54" stroke="#0f172a" stroke-width="4.5" />
+            <rect x="125" y="40" width="110" height="28" rx="6" fill="#0f172a" />
+            <rect x="135" y="40" width="15" height="28" fill="#e2e8f0" />
+            <text x="190" y="58" text-anchor="middle" font-size="9.5" font-weight="800" fill="#94a3b8" class="mono">1N4007</text>
+            <text x="96" y="86" text-anchor="middle" font-size="9" font-weight="800" fill="#dc2626">SILVER BAND → BB1 b42 (+)</text>
+            <text x="275" y="86" text-anchor="middle" font-size="9" font-weight="800" fill="#0f172a">BLACK → BB1 b44 (−)</text>
+
+            <rect x="10" y="108" width="360" height="92" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="1.8" />
+            <text x="22" y="126" font-size="10.2" font-weight="800" fill="#991b1b">✗ WRONG — Reversed = Instant 5V Short Circuit!</text>
+            <line x1="60" y1="154" x2="125" y2="154" stroke="#dc2626" stroke-width="4.5" />
+            <line x1="235" y1="154" x2="300" y2="154" stroke="#0f172a" stroke-width="4.5" />
+            <rect x="125" y="140" width="110" height="28" rx="6" fill="#0f172a" />
+            <rect x="210" y="140" width="15" height="28" fill="#e2e8f0" />
+            <text x="190" y="186" text-anchor="middle" font-size="9.2" font-weight="800" fill="#b91c1c">NEVER point Silver Band toward GND (−)! Instant short!</text>
+          </svg>
+          <div class="spotlight-note">
+            Plug into <span class="mono">BB1 b42</span> (Silver Band / Pump + / Relay 2 NO) &amp; <span class="mono">BB1 b44</span> (Plain Black / Pump − / GND). Stops pump kickback spikes from rebooting the ESP32.
+          </div>
+        </div>
+
+        <!-- Spotlight 3: DM0056 OLED Top-Edge Header & DS18B20 10kΩ Pull-Up -->
+        <div class="spotlight-card">
+          <div class="card-title" style="font-size:14px"><span class="dot" style="background:#0d9488"></span> 3. OLED Top Header &amp; DS18B20 10kΩ Pull-Up</div>
+          <svg viewBox="0 0 380 210" xmlns="http://www.w3.org/2000/svg">
+            <!-- OLED Top-Edge Header -->
+            <rect x="10" y="10" width="174" height="190" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6" />
+            <text x="97" y="27" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f766e">DM0056 OLED (TOP PINS!)</text>
+            <line x1="43" y1="38" x2="43" y2="66" stroke="#0f172a" stroke-width="3" />
+            <line x1="79" y1="38" x2="79" y2="66" stroke="#ea580c" stroke-width="3" />
+            <line x1="115" y1="38" x2="115" y2="66" stroke="#2563eb" stroke-width="3" />
+            <line x1="151" y1="38" x2="151" y2="66" stroke="#16a34a" stroke-width="3" />
+            <rect x="26" y="66" width="142" height="92" rx="7" fill="#0f172a" stroke="#0d9488" stroke-width="1.8" />
+            <g class="mono" font-size="8.2" font-weight="800" text-anchor="middle">
+              <text x="43" y="80" fill="#cbd5e1">GND</text>
+              <text x="79" y="80" fill="#fb923c">VCC</text>
+              <text x="115" y="80" fill="#60a5fa">SCL</text>
+              <text x="151" y="80" fill="#4ade80">SDA</text>
+            </g>
+            <rect x="34" y="88" width="126" height="60" rx="4" fill="#020617" />
+            <text x="97" y="114" text-anchor="middle" font-size="9" font-weight="800" fill="#facc15" class="mono">Pins in g20–g23</text>
+            <text x="97" y="132" text-anchor="middle" font-size="8.8" font-weight="800" fill="#38bdf8" class="mono">Wires in f20–f23</text>
+            <text x="97" y="184" text-anchor="middle" font-size="8.2" font-weight="800" fill="#b91c1c">NO wires at bottom edge!</text>
+
+            <!-- DS18B20 10kΩ Pull-Up -->
+            <rect x="196" y="10" width="174" height="190" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.6" />
+            <text x="283" y="27" text-anchor="middle" font-size="9.5" font-weight="800" fill="#92400e">DS18B20 10kΩ PULL-UP</text>
+            <line x1="230" y1="54" x2="336" y2="54" stroke="#64748b" stroke-width="3" />
+            <rect x="255" y="45" width="56" height="18" rx="4" fill="#e8cfa0" stroke="#92400e" stroke-width="1.5" />
+            <rect x="264" y="45" width="6" height="18" fill="#78350f" />
+            <rect x="275" y="45" width="6" height="18" fill="#0f172a" />
+            <rect x="286" y="45" width="6" height="18" fill="#ea580c" />
+            <rect x="299" y="45" width="5" height="18" fill="#ca8a04" />
+            <text x="283" y="80" text-anchor="middle" font-size="9" font-weight="800" fill="#78350f">R3: BB2 h26 ↔ h28</text>
+            <text x="283" y="102" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f172a">Red: j26 | Yel: j28 | Blk: j30</text>
+            <rect x="208" y="118" width="150" height="68" rx="6" fill="#fef2f2" stroke="#dc2626" />
+            <text x="283" y="138" text-anchor="middle" font-size="9" font-weight="800" fill="#991b1b">✓ Bag RP0047 (10kΩ)</text>
+            <text x="283" y="156" text-anchor="middle" font-size="9" font-weight="800" fill="#dc2626">⛔ NEVER RP0008 (4.7Ω)</text>
+            <text x="283" y="174" text-anchor="middle" font-size="8" font-weight="700" fill="#7f1d1d">4.7Ω will burn your probe!</text>
+          </svg>
+          <div class="spotlight-note">
+            OLED plugs into <span class="mono">BB2 g20–g23</span> with all 4 wires neatly above in <span class="mono">f20–f23</span>. DS18B20 <span class="mono">R3 (10kΩ)</span> spans <span class="mono">h26 ↔ h28</span> cleanly.
+          </div>
+        </div>
+
+        <!-- Spotlight 4: BU0007 Diagonal Tactile Button Wiring -->
+        <div class="spotlight-card">
+          <div class="card-title" style="font-size:14px"><span class="dot" style="background:#ca8a04"></span> 4. BU0007 Diagonal Button Wiring</div>
+          <svg viewBox="0 0 380 210" xmlns="http://www.w3.org/2000/svg">
+            <rect x="10" y="10" width="360" height="190" rx="8" fill="#fefce8" stroke="#eab308" stroke-width="1.6" />
+            <text x="190" y="28" text-anchor="middle" font-size="9.8" font-weight="800" fill="#854d0e">WIRE OPPOSITE DIAGONAL CORNERS (ZERO RESISTORS!)</text>
+            <!-- Trench -->
+            <rect x="24" y="96" width="332" height="18" rx="4" fill="#e2e8f0" />
+            <text x="190" y="108" text-anchor="middle" font-size="8" font-weight="800" fill="#64748b">BREADBOARD CENTER TRENCH</text>
+            <!-- Button Body -->
+            <rect x="130" y="54" width="120" height="102" rx="10" fill="#1e293b" stroke="#eab308" stroke-width="2" />
+            <circle cx="190" cy="105" r="24" fill="#0f172a" stroke="#94a3b8" stroke-width="2" />
+            <!-- Internal Permanent Shorts -->
+            <line x1="148" y1="68" x2="232" y2="68" stroke="#f87171" stroke-width="2.5" stroke-dasharray="4 3" />
+            <line x1="148" y1="142" x2="232" y2="142" stroke="#f87171" stroke-width="2.5" stroke-dasharray="4 3" />
+            <text x="190" y="64" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fca5a5">Internal Short</text>
+            <text x="190" y="153" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fca5a5">Internal Short</text>
+            <!-- Diagonal Active Wires -->
+            <circle cx="148" cy="68" r="6" fill="#facc15" stroke="#fff" stroke-width="1.5" />
+            <line x1="148" y1="62" x2="148" y2="38" stroke="#ca8a04" stroke-width="4" />
+            <text x="90" y="48" text-anchor="middle" font-size="9" font-weight="800" fill="#854d0e">Top-Left → GPIO</text>
+
+            <circle cx="232" cy="142" r="6" fill="#0f172a" stroke="#fff" stroke-width="1.5" />
+            <line x1="232" y1="148" x2="232" y2="176" stroke="#0f172a" stroke-width="4" />
+            <text x="292" y="172" text-anchor="middle" font-size="9" font-weight="800" fill="#0f172a">Bot-Right → GND</text>
+            <text x="190" y="192" text-anchor="middle" font-size="8.6" font-weight="800" fill="#1e40af">Uses ESP32 internal INPUT_PULLUP (HIGH=open, LOW=pressed)</text>
+          </svg>
+          <div class="spotlight-note">
+            Wiring opposite diagonal corners (<span class="mono">e31 + f33</span>, <span class="mono">e36 + f38</span>, <span class="mono">e35 + f37</span>) guarantees you never wire across internally shorted legs.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: PIN-TO-PIN MASTER CHECKLIST                                  -->
+    <!-- =================================================================== -->
+    <section id="tab-2" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="dot" style="background:var(--primary)"></span> Visual ESP32 MD0935 Pin Strip (Cols 2–16 &bull; Silver RF Chip UP, USB-C Left)</div>
+          <span class="badge b-dig">14 Used Pins &bull; 16 Free Pins</span>
+        </div>
+        <p style="font-size:12px;font-weight:800;color:#1e3a8a;margin-bottom:6px">TOP ROW — Plugged into BB1 Row i (Cols 2–16) &bull; Open Holes Above: Rows f, g, h</p>
+        <div class="pin-strip-wrap"><div class="pin-strip" id="topPinStrip"></div></div>
+        <p style="font-size:12px;font-weight:800;color:#c2410c;margin:14px 0 6px 0">BOTTOM ROW — Plugged into BB2 Row c (Cols 2–16; row b is electrically identical) &bull; Open Holes Below: Rows d, e</p>
+        <div class="pin-strip-wrap"><div class="pin-strip" id="botPinStrip"></div></div>
+      </div>
+
+      <!-- 34-Wire Master Table -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="dot" style="background:var(--ok)"></span> Complete 34-Row Hole-by-Hole Master Checklist (100% Synced with Tab 1 SVG)</div>
+          <span id="wireProgressBadge" class="badge b-dig">0 / 34 Connected</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="wireProgressFill"></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:42px">Done</th>
+                <th>Step</th>
+                <th>FROM (Exact Hole / Pin)</th>
+                <th>TO (Exact Hole / Pin)</th>
+                <th>Wire Color / Part &amp; Safety Note</th>
+              </tr>
+            </thead>
+            <tbody id="masterWireBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: BUTTONS & CALIBRATION GUIDE                                  -->
+    <!-- =================================================================== -->
+    <section id="tab-3" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="dot" style="background:var(--primary)"></span> Interactive 3-Button + 0.96" OLED Simulator (with Live Active-LOW Red LEDs)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-danger" id="simFaultBtn">⚠ Simulate Dirty Sensor Fault</button>
+            <button class="btn" id="simResetBtn">↺ Reset Simulator</button>
+          </div>
+        </div>
+        <div class="sim-box">
+          <div>
+            <div class="oled-bezel">
+              <div class="oled-pins-label mono">GND(f20) &bull; VCC(f21) &bull; SCL(D22) &bull; SDA(D21)</div>
+              <div class="oled-screen">
+                <div class="oled-top">
+                  <span id="oledHeader">AQUAGUARD LIVE</span>
+                  <span id="oledRelays">H:ON P:OFF</span>
+                </div>
+                <div class="oled-body" id="oledBody">pH  : 7.12 (OK)
+Temp: 26.5 °C
+TDS : 185 ppm
+AI  : NORMAL</div>
+                <div class="oled-foot">
+                  <span id="oledFootL">PG 1/3</span>
+                  <span id="oledFootR">BTN2:Next</span>
+                </div>
+              </div>
+            </div>
+            <!-- Live Hardware Status LEDs -->
+            <div class="hw-leds-row">
+              <div class="hw-led-card">
+                <div class="led-bulb on" id="simLed1"></div>
+                <div class="hw-led-info">
+                  <strong>Red LED 1 (Heater)</strong>
+                  <span class="mono" id="simLed1Txt">D26: LOW → ON</span>
+                </div>
+              </div>
+              <div class="hw-led-card">
+                <div class="led-bulb" id="simLed2"></div>
+                <div class="hw-led-info">
+                  <strong>Red LED 2 (Pump)</strong>
+                  <span class="mono" id="simLed2Txt">D27: HIGH → OFF</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sim-controls">
+            <div class="sim-btn-grid">
+              <div class="tactile-card">
+                <div class="tactile-cap"></div>
+                <div class="tactile-name">BTN 1: OK / CLEAR</div>
+                <div class="tactile-pin mono">D33 (BB1 f10)</div>
+                <button class="sim-act-btn" id="btn1Short">Short Click</button>
+                <button class="sim-act-btn hold" id="btn1Hold">Hold 3s → Cal Mode</button>
+              </div>
+              <div class="tactile-card">
+                <div class="tactile-cap"></div>
+                <div class="tactile-name">BTN 2: MODE / NEXT</div>
+                <div class="tactile-pin mono">D32 (BB1 f11)</div>
+                <button class="sim-act-btn" id="btn2Short">Short Click</button>
+                <button class="sim-act-btn hold" id="btn2Hold">Hold 3s → Maint.</button>
+                <button class="sim-act-btn hold" id="btn2Wifi" style="background:#f3e8ff;border-color:#c4b5fd;color:#5b21b6">Hold 8s → Wi-Fi Reset</button>
+              </div>
+              <div class="tactile-card">
+                <div class="tactile-cap"></div>
+                <div class="tactile-name">BTN 3: ACTION / STOP</div>
+                <div class="tactile-pin mono">D19 (BB2 a11)</div>
+                <button class="sim-act-btn" id="btn3Short">Short Click (0.4s Prime)</button>
+                <button class="sim-act-btn hold" id="btn3Hold" style="background:#fef2f2;border-color:#fca5a5;color:#b91c1c">Hold 2s → E-Stop</button>
+              </div>
+            </div>
+            <div class="sim-status-row">
+              <strong>Simulator Log:</strong> <span id="simLog" style="color:var(--primary)">System running normally. Notice Red LED 1 glows when Heater is ON (GPIO LOW)!</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-title" style="margin-bottom:10px"><span class="dot" style="background:#7c3aed"></span> 3-Point pH Calibration Guide (6.86 / 4.01 / 9.18 @ 25 °C Kit)</div>
+          <ol style="padding-left:18px;font-size:12.5px;color:#334155;line-height:1.68">
+            <li><strong>Mix Sachets:</strong> Dissolve each powder packet (<span class="mono">pH 6.86</span> neutral, <span class="mono">pH 4.01</span> acidic, <span class="mono">pH 9.18</span> alkaline) into <strong>exactly 250 mL pure distilled water</strong> (never tap or drinking water). Pour ~40 mL into small labeled cups so main bottles stay pure.</li>
+            <li><strong>Enter Calibration Mode:</strong> Hold <strong>BTN 1 (D33) for 3 seconds</strong>. Both Active-LOW relays lock <strong>OFF</strong> (<span class="mono">HIGH</span>, both Red LEDs dark).</li>
+            <li><strong>Piecewise 2-Slope Math + DS18B20 ATC:</strong> Always dip <strong>both</strong> the pH probe and <span class="mono">DS18B20</span> probe into each cup (at Sri Lankan ~28–30 °C, <span class="mono">pH 9.18</span> shifts to ~<span class="mono">9.14</span>, which the firmware auto-compensates!). Wait for <strong>[STABLE]</strong> and press <strong>BTN 1</strong> to save <span class="mono">v_686</span>, <span class="mono">v_401</span>, and <span class="mono">v_918</span> into permanent NVS memory.</li>
+            <li><strong>Rinse &amp; Blot Between Cups:</strong> Rinse the glass bulb in clean distilled water and gently blot dry with lint-free tissue between buffers.</li>
+          </ol>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-title" style="margin-bottom:10px"><span class="dot" style="background:#2563eb"></span> TDS Calibration (MD0838) &amp; Fault Recovery</div>
+          <ul style="padding-left:18px;font-size:12.5px;color:#334155;line-height:1.68">
+            <li><strong>Free Distilled Water Sanity Check:</strong> Dip the <span class="mono">MD0838</span> TDS probe into pure distilled water — it should read <strong>0–10 ppm</strong>.</li>
+            <li><strong>1-Point TDS Calibration:</strong> In Calibration Mode, press <strong>BTN 2</strong> to reach <strong>TDS</strong>, dip TDS + <span class="mono">DS18B20</span> in a known reference solution (e.g., 342 ppm or known tap water), and press <strong>BTN 1</strong> to save <span class="mono">k_tds</span>.</li>
+            <li><strong>Tank Placement Rules:</strong> Keep TDS probe <strong>3–5 cm away from glass walls</strong>, water strictly <strong>&lt; 55 °C</strong>, and keep white connectors + black adapter board <strong>100% dry</strong>.</li>
+            <li><strong>15-Second Fault Self-Check:</strong> If a dirty/dry probe triggers an alert, clean it and press <strong>BTN 1</strong> — the ESP32 runs a 15-second live stability check before re-enabling the heater and pump.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: SAFETY AUDIT (9205A MULTIMETER)                              -->
+    <!-- =================================================================== -->
+    <section id="tab-4" class="tab-panel">
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0;border-color:#93c5fd;background:#eff6ff">
+          <div class="card-title" style="color:#1e3a8a;margin-bottom:8px">💻 Mode A: Safe Laptop USB Testing (Start Here!)</div>
+          <ul style="padding-left:18px;font-size:12.5px;color:#1e40af;line-height:1.65">
+            <li><strong>UNPLUG the dashed red wire at BB1 f2 (ESP32 VIN)</strong>!</li>
+            <li>Keep <strong>S-10-5 SMPS &amp; 230V Heater completely UNPLUGGED</strong> from the wall.</li>
+            <li>Upload code &amp; test OLED, DS18B20, TDS, pH, 3 buttons, and Red LED relay clicks safely.</li>
+          </ul>
+        </div>
+        <div class="card" style="margin-bottom:0;border-color:#86efac;background:#ecfdf5">
+          <div class="card-title" style="color:#166534;margin-bottom:8px">🐠 Mode B: Final 24/7 Aquarium Run (S-10-5 5.00V 2A SMPS)</div>
+          <ul style="padding-left:18px;font-size:12.5px;color:#15803d;line-height:1.65">
+            <li><strong>UNPLUG Laptop USB-C</strong> completely and plug <strong>BB1 f2 (VIN)</strong> back in!</li>
+            <li><strong>Active-LOW Fail-Safe Rule:</strong> S-10-5 powers <strong>ESP32 + Both Relays TOGETHER</strong> so relays can never stay powered while ESP32 is off.</li>
+            <li>Enclose S-10-5 and both relays inside a dry plastic box away from water splashes.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="dot" style="background:var(--ok)"></span> 10-Gate Pre-Power Safety Checklist (9205A Multimeter)</div>
+          <span id="auditBadge" class="badge b-5v">0 / 10 Gates Passed</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="auditFill"></div></div>
+        <div class="all-clear-banner" id="allClearBanner">✅ SAFE TO POWER ON! ALL 10 MULTIMETER &amp; ACTIVE-LOW LED SAFETY GATES VERIFIED!</div>
+        <div class="gate-grid" id="auditGrid"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. TAB NAVIGATION & LOCALSTORAGE
+    // =========================================================================
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+        tabPanels.forEach(p => p.classList.toggle('active', p.id === t));
+      });
+    });
+
+    const STORE_KEY = 'aquaguard_exact_v6';
+    const loadState = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } };
+    const saveState = (s) => { try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch {} };
+    const state = loadState();
+
+    // =========================================================================
+    // 2. MATHEMATICAL COORDINATE ENGINE: hole(board, row, col) -> {x, y}
+    // =========================================================================
+    const NS = 'http://www.w3.org/2000/svg';
+    const colX = (c) => 96 + c * 30; // Col 1 = 126, Col 45 = 1446
+
+    const Y = {
+      bb1_gnd: 204, bb1_5v: 222,
+      bb1: { a:256, b:272, c:288, d:304, e:320, f:374, g:390, h:406, i:422, j:438 },
+      bb2: { a:532, b:548, c:564, d:580, e:596, f:650, g:666, h:682, i:698, j:714 },
+      bb2_3v3: 748, bb2_gnd: 766
+    };
+
+    const hole = (board, row, col) => ({
+      x: colX(col),
+      y: board === 'bb1' ? Y.bb1[row] : Y.bb2[row]
+    });
+
+    const el = (tag, attrs = {}, text = null) => {
+      const n = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text !== null) n.textContent = text;
+      return n;
+    };
+
+    const addWire = (parent, d, color, width, tipTitle, tipRoute, tipNote, dash = null, halo = false) => {
+      if (halo) {
+        parent.appendChild(el('path', {
+          d, fill: 'none', stroke: '#ffffff', 'stroke-width': width + 3.2,
+          'stroke-linejoin': 'round', 'stroke-linecap': 'round', opacity: '0.92'
+        }));
+      }
+      const attrs = {
+        d, fill: 'none', stroke: color, 'stroke-width': width,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'wire-tip'
+      };
+      if (dash) attrs['stroke-dasharray'] = dash;
+      const p = el('path', attrs);
+      p.dataset.t = tipTitle; p.dataset.r = tipRoute; p.dataset.m = tipNote;
+      parent.appendChild(p);
+      return p;
+    };
+
+    const addDot = (parent, x, y, color, r = 4.2) =>
+      parent.appendChild(el('circle', { cx: x, cy: y, r, fill: color, stroke: '#ffffff', 'stroke-width': '1.2' }));
+
+    const addResistorH = (parent, board, row, c1, c2, label, tipT, tipR, tipM) => {
+      const p1 = hole(board, row, c1), p2 = hole(board, row, c2);
+      const mid = (p1.x + p2.x) / 2, y = p1.y;
+      const g = el('g', { class: 'wire-tip' });
+      g.dataset.t = tipT; g.dataset.r = tipR; g.dataset.m = tipM;
+      g.appendChild(el('line', { x1: p1.x, y1: y, x2: p2.x, y2: y, stroke: '#64748b', 'stroke-width': '3' }));
+      g.appendChild(el('rect', { x: mid - 22, y: y - 7, width: 44, height: 14, rx: 4, fill: '#e8cfa0', stroke: '#92400e', 'stroke-width': '1.3' }));
+      g.appendChild(el('rect', { x: mid - 15, y: y - 7, width: 4, height: 14, fill: '#78350f' }));
+      g.appendChild(el('rect', { x: mid - 7,  y: y - 7, width: 4, height: 14, fill: '#0f172a' }));
+      g.appendChild(el('rect', { x: mid + 1,  y: y - 7, width: 4, height: 14, fill: '#ea580c' }));
+      g.appendChild(el('rect', { x: mid + 11, y: y - 7, width: 3.5, height: 14, fill: '#ca8a04' }));
+      g.appendChild(el('circle', { cx: p1.x, cy: y, r: 3.6, fill: '#78350f' }));
+      g.appendChild(el('circle', { cx: p2.x, cy: y, r: 3.6, fill: '#78350f' }));
+      g.appendChild(el('text', { x: mid, y: y - 9.5, 'text-anchor': 'middle', 'font-size': '8.2', 'font-weight': '800', fill: '#78350f' }, label));
+      parent.appendChild(g);
+    };
+
+    const addRedLedH = (parent, cMinus, cPlus, row, label, tipT, tipR, tipM) => {
+      const p1 = hole('bb1', row, cMinus), p2 = hole('bb1', row, cPlus);
+      const mid = (p1.x + p2.x) / 2, y = p1.y;
+      const g = el('g', { class: 'wire-tip' });
+      g.dataset.t = tipT; g.dataset.r = tipR; g.dataset.m = tipM;
+      g.appendChild(el('line', { x1: p1.x, y1: y, x2: mid - 11, y2: y, stroke: '#0f172a', 'stroke-width': '3' }));
+      g.appendChild(el('line', { x1: mid + 11, y1: y, x2: p2.x, y2: y, stroke: '#dc2626', 'stroke-width': '3' }));
+      g.appendChild(el('rect', { x: mid - 13, y: y - 9, width: 4, height: 18, rx: 1, fill: '#7f1d1d' }));
+      g.appendChild(el('circle', { cx: mid, cy: y, r: 11, fill: 'url(#redLedGlow)', stroke: '#991b1b', 'stroke-width': '1.6' }));
+      g.appendChild(el('text', { x: p1.x - 6, y: y + 3, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: '#0f172a' }, '−'));
+      g.appendChild(el('text', { x: p2.x + 6, y: y + 3, 'text-anchor': 'start', 'font-size': '9.5', 'font-weight': '800', fill: '#dc2626' }, '+'));
+      g.appendChild(el('circle', { cx: p1.x, cy: y, r: 3.8, fill: '#0f172a' }));
+      g.appendChild(el('circle', { cx: p2.x, cy: y, r: 3.8, fill: '#dc2626' }));
+      g.appendChild(el('rect', { x: mid - 26, y: y - 24, width: 52, height: 12, rx: 3, fill: '#fee2e2', stroke: '#dc2626', 'stroke-width': '0.9' }));
+      g.appendChild(el('text', { x: mid, y: y - 15.5, 'text-anchor': 'middle', 'font-size': '7.6', 'font-weight': '800', fill: '#991b1b' }, label));
+      parent.appendChild(g);
+    };
+
+    // =========================================================================
+    // 3. RENDER REAL MB-102 DUAL BREADBOARDS (COLS 1–45, ROWS a–e & f–j)
+    // =========================================================================
+    const bbFrame = document.getElementById('bbFrameLayer');
+    const stripsLayer = document.getElementById('metalStripsLayer');
+    const holesLayer = document.getElementById('holesLayer');
+
+    bbFrame.appendChild(el('rect', { x: 46, y: 18, width: 350, height: 34, rx: 8, fill: '#0f172a' }));
+    bbFrame.appendChild(el('text', { x: 221, y: 39, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: '#38bdf8' }, '🧭 ESP32: CHIP UP • USB-C LEFT • COLS 2–16'));
+
+    // BB1 Outer Shell
+    bbFrame.appendChild(el('rect', { x: 68, y: 184, width: 1418, height: 278, rx: 10, fill: '#ffffff', stroke: '#94a3b8', 'stroke-width': '2', filter: 'url(#sh)' }));
+    bbFrame.appendChild(el('rect', { x: 80, y: 192, width: 1394, height: 42, rx: 5, fill: '#f8fafc', stroke: '#e2e8f0' }));
+    bbFrame.appendChild(el('line', { x1: 110, y1: Y.bb1_gnd, x2: 1458, y2: Y.bb1_gnd, stroke: '#2563eb', 'stroke-width': '2' }));
+    bbFrame.appendChild(el('line', { x1: 110, y1: Y.bb1_5v,  x2: 1458, y2: Y.bb1_5v,  stroke: '#dc2626', 'stroke-width': '2' }));
+    bbFrame.appendChild(el('text', { x: 94, y: Y.bb1_gnd + 4, 'text-anchor': 'middle', 'font-size': '12', 'font-weight': '800', fill: '#2563eb' }, '−'));
+    bbFrame.appendChild(el('text', { x: 94, y: Y.bb1_5v + 4,  'text-anchor': 'middle', 'font-size': '12', 'font-weight': '800', fill: '#dc2626' }, '+'));
+    bbFrame.appendChild(el('rect', { x: 560, y: 178, width: 420, height: 17, rx: 4, fill: '#fee2e2', stroke: '#dc2626' }));
+    bbFrame.appendChild(el('text', { x: 770, y: 190, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: '#b91c1c' }, 'BREADBOARD #1 (5V DOMAIN): +5.0V RED (+) & COMMON GND BLUE (−)'));
+    bbFrame.appendChild(el('rect', { x: 80, y: 332, width: 1394, height: 28, rx: 4, fill: '#e2e8f0', stroke: '#cbd5e1' }));
+
+    // Middle Snapped Seam
+    bbFrame.appendChild(el('rect', { x: 68, y: 466, width: 1418, height: 42, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': '1.5', 'stroke-dasharray': '8 5' }));
+    bbFrame.appendChild(el('text', { x: 980, y: 491, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: '#475569' }, 'SNAPPED SEAM / 1 UNUSED MIDDLE SPACER RAIL (DO NOT WIRE HERE) — Exact 1.0" ESP32 Fit'));
+
+    // BB2 Outer Shell
+    bbFrame.appendChild(el('rect', { x: 68, y: 512, width: 1418, height: 276, rx: 10, fill: '#ffffff', stroke: '#94a3b8', 'stroke-width': '2', filter: 'url(#sh)' }));
+    bbFrame.appendChild(el('rect', { x: 80, y: 608, width: 1394, height: 28, rx: 4, fill: '#e2e8f0', stroke: '#cbd5e1' }));
+    bbFrame.appendChild(el('rect', { x: 80, y: 736, width: 1394, height: 42, rx: 5, fill: '#f8fafc', stroke: '#e2e8f0' }));
+    bbFrame.appendChild(el('line', { x1: 110, y1: Y.bb2_3v3, x2: 1458, y2: Y.bb2_3v3, stroke: '#ea580c', 'stroke-width': '2' }));
+    bbFrame.appendChild(el('line', { x1: 110, y1: Y.bb2_gnd, x2: 1458, y2: Y.bb2_gnd, stroke: '#2563eb', 'stroke-width': '2' }));
+    bbFrame.appendChild(el('text', { x: 94, y: Y.bb2_3v3 + 4, 'text-anchor': 'middle', 'font-size': '12', 'font-weight': '800', fill: '#ea580c' }, '+'));
+    bbFrame.appendChild(el('text', { x: 94, y: Y.bb2_gnd + 4, 'text-anchor': 'middle', 'font-size': '12', 'font-weight': '800', fill: '#2563eb' }, '−'));
+    bbFrame.appendChild(el('rect', { x: 550, y: 776, width: 440, height: 17, rx: 4, fill: '#ffedd5', stroke: '#ea580c' }));
+    bbFrame.appendChild(el('text', { x: 770, y: 788, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: '#c2410c' }, 'BREADBOARD #2 (3.3V DOMAIN): +3.3V ORANGE (+) & COMMON GND BLUE (−)'));
+
+    // Row Labels a-e & f-j
+    ['a','b','c','d','e','f','g','h','i','j'].forEach(r => {
+      bbFrame.appendChild(el('text', { x: 94,   y: Y.bb1[r] + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#475569', class: 'mono' }, r));
+      bbFrame.appendChild(el('text', { x: 1468, y: Y.bb1[r] + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#475569', class: 'mono' }, r));
+      bbFrame.appendChild(el('text', { x: 94,   y: Y.bb2[r] + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#475569', class: 'mono' }, r));
+      bbFrame.appendChild(el('text', { x: 1468, y: Y.bb2[r] + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#475569', class: 'mono' }, r));
+    });
+
+    // Horizontal Internal Metal Strips
+    [Y.bb1_gnd, Y.bb1_5v, Y.bb2_3v3, Y.bb2_gnd].forEach(y => {
+      stripsLayer.appendChild(el('rect', { x: 116, y: y - 4, width: 1340, height: 8, rx: 4, fill: '#22c55e', opacity: '0.32' }));
+    });
+
+    // All 45 Columns of Holes & Vertical 5-Hole Strips
+    for (let c = 1; c <= 45; c++) {
+      const x = colX(c);
+      if (c === 1 || c % 2 === 0 || c === 45) {
+        holesLayer.appendChild(el('text', { x, y: 350, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#475569', class: 'mono' }, String(c)));
+        holesLayer.appendChild(el('text', { x, y: 626, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#475569', class: 'mono' }, String(c)));
+      }
+      stripsLayer.appendChild(el('rect', { x: x - 4, y: Y.bb1.a - 4, width: 8, height: 72, rx: 3, fill: '#2563eb', opacity: '0.2' }));
+      stripsLayer.appendChild(el('rect', { x: x - 4, y: Y.bb1.f - 4, width: 8, height: 72, rx: 3, fill: '#2563eb', opacity: '0.2' }));
+      stripsLayer.appendChild(el('rect', { x: x - 4, y: Y.bb2.a - 4, width: 8, height: 72, rx: 3, fill: '#2563eb', opacity: '0.2' }));
+      stripsLayer.appendChild(el('rect', { x: x - 4, y: Y.bb2.f - 4, width: 8, height: 72, rx: 3, fill: '#2563eb', opacity: '0.2' }));
+
+      [Y.bb1_gnd, Y.bb1_5v, Y.bb2_3v3, Y.bb2_gnd].forEach(y => {
+        holesLayer.appendChild(el('rect', { x: x - 2.3, y: y - 2.3, width: 4.6, height: 4.6, rx: 1, fill: '#64748b' }));
+      });
+      ['a','b','c','d','e','f','g','h','i','j'].forEach(r => {
+        holesLayer.appendChild(el('rect', { x: x - 2.3, y: Y.bb1[r] - 2.3, width: 4.6, height: 4.6, rx: 1, fill: '#334155' }));
+        holesLayer.appendChild(el('rect', { x: x - 2.3, y: Y.bb2[r] - 2.3, width: 4.6, height: 4.6, rx: 1, fill: '#334155' }));
+      });
+    }
+
+    // =========================================================================
+    // 4. STEP 2: ESP32 MD0935 MOUNT (BB1 i2–i16 & BB2 c2–c16)
+    // =========================================================================
+    const espTop = [
+      { col:2,  pin:'VIN', role:'5V IN (Pull for USB!)', cls:'p-pwr', act:true },
+      { col:3,  pin:'GND', role:'Common GND', cls:'p-gnd', act:true },
+      { col:4,  pin:'D13', role:'Free', cls:'p-spare', act:false },
+      { col:5,  pin:'D12', role:'Free', cls:'p-spare', act:false },
+      { col:6,  pin:'D14', role:'Free', cls:'p-spare', act:false },
+      { col:7,  pin:'D27', role:'Red LED 2 (−) → Relay 2', cls:'p-led', act:true },
+      { col:8,  pin:'D26', role:'Red LED 1 (−) → Relay 1', cls:'p-led', act:true },
+      { col:9,  pin:'D25', role:'TDS + (3.3V)', cls:'p-dig', act:true },
+      { col:10, pin:'D33', role:'BTN 1 (OK/CAL)', cls:'p-btn', act:true },
+      { col:11, pin:'D32', role:'BTN 2 (MODE)', cls:'p-btn', act:true },
+      { col:12, pin:'D35', role:'TDS A (ADC1)', cls:'p-ana', act:true },
+      { col:13, pin:'D34', role:'pH Div (≤2.5V)', cls:'p-ana', act:true },
+      { col:14, pin:'VN',  role:'Free', cls:'p-spare', act:false },
+      { col:15, pin:'VP',  role:'Free', cls:'p-spare', act:false },
+      { col:16, pin:'EN',  role:'Free', cls:'p-spare', act:false }
+    ];
+    const espBot = [
+      { col:2,  pin:'3V3', role:'3.3V Out → BB2', cls:'p-3v3', act:true },
+      { col:3,  pin:'GND', role:'Common GND', cls:'p-gnd', act:true },
+      { col:4,  pin:'D15', role:'Free', cls:'p-spare', act:false },
+      { col:5,  pin:'D2',  role:'Free', cls:'p-spare', act:false },
+      { col:6,  pin:'D4',  role:'DS18B20 DATA', cls:'p-dig', act:true },
+      { col:7,  pin:'RX2', role:'Free', cls:'p-spare', act:false },
+      { col:8,  pin:'TX2', role:'Free', cls:'p-spare', act:false },
+      { col:9,  pin:'D5',  role:'Free', cls:'p-spare', act:false },
+      { col:10, pin:'D18', role:'Free', cls:'p-spare', act:false },
+      { col:11, pin:'D19', role:'BTN 3 (STOP)', cls:'p-btn', act:true },
+      { col:12, pin:'D21', role:'OLED SDA', cls:'p-i2c', act:true },
+      { col:13, pin:'RX0', role:'Free', cls:'p-spare', act:false },
+      { col:14, pin:'TX0', role:'Free', cls:'p-spare', act:false },
+      { col:15, pin:'D22', role:'OLED SCL', cls:'p-i2c', act:true },
+      { col:16, pin:'D23', role:'Free', cls:'p-spare', act:false }
+    ];
+
+    const s2 = document.getElementById('step2Layer');
+    s2.appendChild(el('rect', { x: colX(2) - 16, y: Y.bb1.i - 6, width: colX(16) - colX(2) + 32, height: Y.bb2.c - Y.bb1.i + 12, rx: 10, fill: '#0f172a', stroke: '#2563eb', 'stroke-width': '2.5', filter: 'url(#sh)' }));
+    s2.appendChild(el('rect', { x: colX(2) - 32, y: 472, width: 22, height: 44, rx: 4, fill: '#94a3b8', stroke: '#e2e8f0', 'stroke-width': '1.5' }));
+    s2.appendChild(el('text', { x: colX(2) - 21, y: 497, 'text-anchor': 'middle', 'font-size': '8', 'font-weight': '800', fill: '#0f172a', transform: `rotate(-90 ${colX(2) - 21} 497)` }, 'USB-C'));
+    s2.appendChild(el('rect', { x: 344, y: 458, width: 194, height: 72, rx: 6, fill: '#cbd5e1', stroke: '#94a3b8', 'stroke-width': '1.5' }));
+    s2.appendChild(el('text', { x: 441, y: 484, 'text-anchor': 'middle', 'font-size': '11.5', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, 'ESP-WROOM-32'));
+    s2.appendChild(el('text', { x: 441, y: 500, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '700', fill: '#1d4ed8', class: 'mono' }, 'MD0935 (CP2102)'));
+    s2.appendChild(el('text', { x: 441, y: 514, 'text-anchor': 'middle', 'font-size': '7.6', 'font-weight': '800', fill: '#334155' }, 'BB1 i2–i16 & BB2 c2–c16'));
+    s2.appendChild(el('text', { x: 441, y: 525, 'text-anchor': 'middle', 'font-size': '6.8', 'font-weight': '700', fill: '#475569' }, '(row b is electrically identical)'));
+    s2.appendChild(el('rect', { x: 546, y: 458, width: 32, height: 72, rx: 3, fill: '#1e293b', stroke: '#334155' }));
+    s2.appendChild(el('path', { d: 'M 554 468 L 570 468 L 570 480 L 556 480 L 556 492 L 570 492 L 570 504 L 556 504 L 556 516 L 570 516', fill: 'none', stroke: '#facc15', 'stroke-width': '1.8' }));
+
+    espTop.forEach(p => {
+      const pt = hole('bb1', 'i', p.col);
+      const c = el('circle', { cx: pt.x, cy: pt.y, r: p.act ? 4.8 : 3, fill: p.cls === 'p-led' ? '#f87171' : (p.act ? '#38bdf8' : '#475569'), stroke: '#0f172a', class: 'wire-tip' });
+      c.dataset.t = `ESP32 ${p.pin} (BB1 i${p.col})`; c.dataset.r = `Open Holes Above: f${p.col}, g${p.col}, h${p.col}`; c.dataset.m = `Role: ${p.role}`;
+      s2.appendChild(c);
+      s2.appendChild(el('text', { x: pt.x, y: pt.y + 14, 'text-anchor': 'middle', 'font-size': '8', 'font-weight': '800', fill: p.act ? '#f8fafc' : '#64748b', class: 'mono' }, p.pin));
+    });
+    espBot.forEach(p => {
+      const pt = hole('bb2', 'c', p.col);
+      const c = el('circle', { cx: pt.x, cy: pt.y, r: p.act ? 4.8 : 3, fill: p.act ? '#38bdf8' : '#475569', stroke: '#0f172a', class: 'wire-tip' });
+      c.dataset.t = `ESP32 ${p.pin} (BB2 c${p.col})`; c.dataset.r = `Open Holes: a${p.col}, b${p.col}, d${p.col}, e${p.col}`; c.dataset.m = `Role: ${p.role}`;
+      s2.appendChild(c);
+      s2.appendChild(el('text', { x: pt.x, y: pt.y - 8, 'text-anchor': 'middle', 'font-size': '8', 'font-weight': '800', fill: p.act ? '#f8fafc' : '#64748b', class: 'mono' }, p.pin));
+    });
+
+    // =========================================================================
+    // 5. STEP 1: POWER RAILS & CONTINUOUS S-10-5 POWER / GND BUS
+    // =========================================================================
+    const s1 = document.getElementById('step1Layer');
+    const s1Bus = document.getElementById('step1BusLayer');
+
+    // S-10-5 +V (5.00V) Red Wire (rendered in s1Bus ON TOP of SMPS/Relay cards)
+    addWire(s1Bus, `M 374 1076 L 418 1076 L 418 1134 L 28 1134 L 28 ${Y.bb1_5v} L ${colX(1)} ${Y.bb1_5v}`, '#dc2626', 3.6, 'S-10-5 +V (5.00V) → BB1 +5V Rail', 'S-10-5 +V → Left Margin → BB1 Top Red (+5V)', 'Red Power Wire — Powers ESP32 & Relays TOGETHER', null, true);
+    addWire(s1Bus, `M 418 1134 L 1388 1134 M 886 1134 L 886 1094 L 790 1094 M 1068 1134 L 1068 1068 L 1170 1068 M 1388 1134 L 1388 1094 L 1326 1094`, '#dc2626', 3.4, '5.00V Bottom Power Bus', 'S-10-5 +V → Relay 1 VCC, Relay 2 COM (公共端) & Relay 2 VCC', 'Powers BOTH relay coils + feeds +5V into Relay 2 COM for the 5V Pump!', null, true);
+    addDot(s1Bus, 374, 1076, '#dc2626');
+    addDot(s1Bus, 418, 1134, '#dc2626');
+    addDot(s1Bus, colX(1), Y.bb1_5v, '#dc2626');
+    addDot(s1Bus, 886, 1134, '#dc2626'); addDot(s1Bus, 790, 1094, '#dc2626');
+    addDot(s1Bus, 1068, 1134, '#dc2626'); addDot(s1Bus, 1170, 1068, '#dc2626');
+    addDot(s1Bus, 1326, 1094, '#dc2626');
+
+    // S-10-5 -V (GND) Black Wire (rendered in s1Bus ON TOP of SMPS/Relay cards)
+    addWire(s1Bus, `M 374 1102 L 404 1102 L 404 1150 L 14 1150 L 14 ${Y.bb1_gnd} L ${colX(1)} ${Y.bb1_gnd}`, '#0f172a', 3.6, 'S-10-5 −V (GND) → BB1 & BB2 Common GND', 'S-10-5 −V → Left Margin → BB2 Blue (−) & BB1 Blue (−)', 'Black Common Ground Bus', null, true);
+    addWire(s1Bus, `M 14 ${Y.bb2_gnd} L ${colX(1)} ${Y.bb2_gnd}`, '#0f172a', 3.6, 'Common GND Tap → BB2 Blue (−)', 'Left GND Margin → BB2 Bottom Blue (−)', 'Ties BB1 & BB2 to shared 0V reference', null, true);
+    addWire(s1Bus, `M 404 1150 L 1404 1150 M 898 1150 L 898 1068 L 790 1068 M 1404 1150 L 1404 1068 L 1326 1068`, '#0f172a', 3.4, 'GND Bottom Bus', 'S-10-5 −V → Relay 1 GND & Relay 2 GND', 'Continuous Black GND Bus to BOTH relays', null, true);
+    addDot(s1Bus, 374, 1102, '#0f172a');
+    addDot(s1Bus, 404, 1150, '#0f172a');
+    addDot(s1Bus, 14, Y.bb2_gnd, '#0f172a');
+    addDot(s1Bus, colX(1), Y.bb1_gnd, '#0f172a'); addDot(s1Bus, colX(1), Y.bb2_gnd, '#0f172a');
+    addDot(s1Bus, 898, 1150, '#0f172a'); addDot(s1Bus, 790, 1068, '#0f172a');
+    addDot(s1Bus, 1326, 1068, '#0f172a');
+
+    // Clear Bus Labels inside S-10-5 open gap
+    s1Bus.appendChild(el('text', { x: 84, y: 1129, 'font-size': '8.2', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, '+5.00V BUS → BB1 + R1 VCC + R2 COM + R2 VCC'));
+    s1Bus.appendChild(el('text', { x: 84, y: 1164, 'font-size': '8.2', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, 'GND (0V) BUS → BB1/BB2 GND + R1 GND + R2 GND'));
+
+    // ESP32 Power Jumpers
+    const f2 = hole('bb1','f',2), f3 = hole('bb1','f',3), e2 = hole('bb2','e',2), e3 = hole('bb2','e',3);
+    addWire(s1, `M ${f2.x} ${f2.y} L ${f2.x} ${Y.bb1_5v}`, '#dc2626', 3.6, 'ESP32 VIN (UNPLUG FOR USB!)', 'BB1 f2 ← BB1 Top Red (+5V)', 'Removable Dashed Red Jumper — Pull whenever Laptop USB-C is connected!', '6 4');
+    addDot(s1, f2.x, f2.y, '#dc2626'); addDot(s1, f2.x, Y.bb1_5v, '#dc2626');
+    s1.appendChild(el('rect', { x: 100, y: 268, width: 178, height: 19, rx: 4, fill: '#fef2f2', stroke: '#dc2626' }));
+    s1.appendChild(el('text', { x: 189, y: 281, 'text-anchor': 'middle', 'font-size': '8.2', 'font-weight': '800', fill: '#b91c1c' }, 'UNPLUG VIN FOR LAPTOP USB!'));
+
+    addWire(s1, `M ${f3.x} ${f3.y} L ${f3.x} ${Y.bb1_gnd}`, '#0f172a', 3.4, 'ESP32 Top GND', 'BB1 f3 → BB1 Top Blue (−)', 'Black Jumper');
+    addDot(s1, f3.x, f3.y, '#0f172a'); addDot(s1, f3.x, Y.bb1_gnd, '#0f172a');
+
+    addWire(s1, `M ${e2.x} ${e2.y} L ${e2.x} ${Y.bb2_3v3}`, '#ea580c', 3.6, 'ESP32 3V3 Output', 'BB2 e2 → BB2 Bottom Red (+3.3V)', 'Orange Jumper — Powers OLED & DS18B20');
+    addDot(s1, e2.x, e2.y, '#ea580c'); addDot(s1, e2.x, Y.bb2_3v3, '#ea580c');
+
+    addWire(s1, `M ${e3.x} ${e3.y} L ${e3.x} ${Y.bb2_gnd}`, '#0f172a', 3.4, 'ESP32 Bottom GND', 'BB2 e3 → BB2 Bottom Blue (−)', 'Black Jumper');
+    addDot(s1, e3.x, e3.y, '#0f172a'); addDot(s1, e3.x, Y.bb2_gnd, '#0f172a');
+
+    // =========================================================================
+    // 6. STEP 3: MD0415 pH SENSOR + 2x 10kΩ VOLTAGE DIVIDER (c20–c24, d24–d28)
+    // =========================================================================
+    const s3 = document.getElementById('step3Layer');
+    s3.appendChild(el('rect', { x: 510, y: 16, width: 416, height: 124, rx: 12, fill: '#f3e8ff', stroke: '#7c3aed', 'stroke-width': '2', filter: 'url(#sh)' }));
+    s3.appendChild(el('rect', { x: 510, y: 16, width: 416, height: 25, rx: 10, fill: '#6d28d9' }));
+    s3.appendChild(el('rect', { x: 510, y: 30, width: 416, height: 11, fill: '#6d28d9' }));
+    s3.appendChild(el('text', { x: 718, y: 33, 'text-anchor': 'middle', 'font-size': '10.8', 'font-weight': '800', fill: '#fff' }, 'MD0415 pH SENSOR BOARD (5V) + BNC PROBE'));
+    s3.appendChild(el('text', { x: 718, y: 55, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#5b21b6' }, 'Bottom Pins L→R: To | Do | Po | G | G | V+'));
+    [
+      { l:'To', x:545, bg:'#e2e8f0', fg:'#64748b' }, { l:'Do', x:600, bg:'#e2e8f0', fg:'#64748b' },
+      { l:'Po', x:660, bg:'#7c3aed', fg:'#fff' },    { l:'G',  x:720, bg:'#0f172a', fg:'#fff' },
+      { l:'G',  x:775, bg:'#334155', fg:'#cbd5e1' }, { l:'V+ (5V)', x:850, bg:'#dc2626', fg:'#fff' }
+    ].forEach(p => {
+      const w = p.l.length > 3 ? 72 : 44;
+      s3.appendChild(el('rect', { x: p.x - w/2, y: 64, width: w, height: 22, rx: 4, fill: p.bg }));
+      s3.appendChild(el('text', { x: p.x, y: 79, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: p.fg, class: 'mono' }, p.l));
+    });
+    s3.appendChild(el('text', { x: 718, y: 108, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#6d28d9' }, 'Po→a20 | R1: c20–c24 | R2: d24–d28 | a28→GND | e24→f13 (D34)'));
+    s3.appendChild(el('text', { x: 718, y: 126, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#b91c1c' }, 'Verify BB1 Col 24 ≤ 2.50V before plugging into D34!'));
+
+    addWire(s3, `M 850 86 L 850 ${Y.bb1_5v}`, '#dc2626', 3, 'MD0415 V+ (5V)', 'MD0415 V+ → BB1 Top Red (+5V)', 'Red Wire');
+    addDot(s3, 850, Y.bb1_5v, '#dc2626');
+    addWire(s3, `M 720 86 L 720 ${Y.bb1_gnd}`, '#0f172a', 3, 'MD0415 G (GND)', 'MD0415 G → BB1 Top Blue (−)', 'Black Wire');
+    addDot(s3, 720, Y.bb1_gnd, '#0f172a');
+
+    const a20 = hole('bb1','a',20), a28 = hole('bb1','a',28), e24 = hole('bb1','e',24), f13 = hole('bb1','f',13);
+    addWire(s3, `M 660 86 L 660 158 L ${a20.x} 158 L ${a20.x} ${a20.y}`, '#7c3aed', 3.2, 'MD0415 Po (0–5V)', 'MD0415 Po → BB1 a20', 'Purple Wire — Enters 10kΩ Divider');
+    addDot(s3, a20.x, a20.y, '#7c3aed');
+
+    addResistorH(s3, 'bb1', 'c', 20, 24, 'R1: 10kΩ', 'R1: 10kΩ (Bag RP0047)', 'BB1 c20 → BB1 c24', 'Top half of 5V→2.5V Voltage Divider');
+    addResistorH(s3, 'bb1', 'd', 24, 28, 'R2: 10kΩ', 'R2: 10kΩ (Bag RP0047)', 'BB1 d24 → BB1 d28', 'Bottom half of Voltage Divider');
+    addWire(s3, `M ${a28.x} ${a28.y} L ${a28.x} ${Y.bb1_gnd}`, '#0f172a', 2.8, 'Divider Ground Return', 'BB1 a28 → BB1 Top Blue (−)', 'Black Wire — Grounds R2');
+    addDot(s3, a28.x, a28.y, '#0f172a'); addDot(s3, a28.x, Y.bb1_gnd, '#0f172a');
+
+    addWire(s3, `M ${e24.x} ${e24.y} L ${e24.x} 342 L ${f13.x} 342 L ${f13.x} ${f13.y}`, '#7c3aed', 3.2, 'pH Safe Midpoint (≤2.50V)', 'BB1 e24 → BB1 f13 (ESP32 D34)', 'Purple Wire — Safe ADC1 Input');
+    addDot(s3, e24.x, e24.y, '#7c3aed'); addDot(s3, f13.x, f13.y, '#7c3aed');
+
+    // =========================================================================
+    // 7. STEP 4: MD0838 TDS SENSOR (3.3V SWITCHED ON D25, ANALOG ON D35)
+    // =========================================================================
+    const s4 = document.getElementById('step4Layer');
+    s4.appendChild(el('rect', { x: 956, y: 16, width: 390, height: 124, rx: 12, fill: '#eff6ff', stroke: '#2563eb', 'stroke-width': '2', filter: 'url(#sh)' }));
+    s4.appendChild(el('rect', { x: 956, y: 16, width: 390, height: 25, rx: 10, fill: '#2563eb' }));
+    s4.appendChild(el('rect', { x: 956, y: 30, width: 390, height: 11, fill: '#2563eb' }));
+    s4.appendChild(el('text', { x: 1151, y: 33, 'text-anchor': 'middle', 'font-size': '10.8', 'font-weight': '800', fill: '#fff' }, 'MD0838 TDS METER V1.0 (3.3V SWITCHED)'));
+    s4.appendChild(el('text', { x: 1151, y: 55, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#1e40af' }, 'Powered by D25 (3–6 mA safe) — turns OFF during pH reads!'));
+    [
+      { l:'− (GND)', x:1025, bg:'#0f172a' }, { l:'+ (D25)', x:1151, bg:'#2563eb' }, { l:'A (D35)', x:1277, bg:'#0284c7' }
+    ].forEach(p => {
+      s4.appendChild(el('rect', { x: p.x - 50, y: 64, width: 100, height: 22, rx: 4, fill: p.bg }));
+      s4.appendChild(el('text', { x: p.x, y: 79, 'text-anchor': 'middle', 'font-size': '9.6', 'font-weight': '800', fill: '#fff', class: 'mono' }, p.l));
+    });
+    s4.appendChild(el('text', { x: 1151, y: 108, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#1e3a8a' }, '− → BB1 GND | + → BB1 f9 (D25) | A → BB1 f12 (D35)'));
+    s4.appendChild(el('text', { x: 1151, y: 126, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '700', fill: '#0369a1' }, '0–2.3V Output Direct to ADC1 (No Resistor Needed)'));
+
+    const f9 = hole('bb1','f',9), f12 = hole('bb1','f',12);
+    addWire(s4, `M 1025 86 L 1025 ${Y.bb1_gnd}`, '#0f172a', 3, 'TDS − (GND)', 'MD0838 − → BB1 Top Blue (−)', 'Black Wire');
+    addDot(s4, 1025, Y.bb1_gnd, '#0f172a');
+    addWire(s4, `M 1151 86 L 1151 150 L ${f9.x} 150 L ${f9.x} ${f9.y}`, '#2563eb', 3, 'TDS + (Switched 3.3V)', 'MD0838 + → BB1 f9 (ESP32 D25)', 'Blue Wire — GPIO Switched Power');
+    addDot(s4, f9.x, f9.y, '#2563eb');
+    addWire(s4, `M 1277 86 L 1277 166 L ${f12.x} 166 L ${f12.x} ${f12.y}`, '#0284c7', 3, 'TDS A (Analog Out)', 'MD0838 A → BB1 f12 (ESP32 D35)', 'Cyan Wire — 0–2.3V Direct ADC1');
+    addDot(s4, f12.x, f12.y, '#0284c7');
+
+    // =========================================================================
+    // 8. STEP 5: DS18B20 WATERPROOF TEMP PROBE (j26, j28, j30 + R3 h26↔h28)
+    // =========================================================================
+    const s5 = document.getElementById('step5Layer');
+    const j26 = hole('bb2','j',26), i26 = hole('bb2','i',26), j28 = hole('bb2','j',28), f28 = hole('bb2','f',28), j30 = hole('bb2','j',30), i30 = hole('bb2','i',30), e6 = hole('bb2','e',6);
+
+    s5.appendChild(el('rect', { x: colX(25) - 10, y: 808, width: 230, height: 82, rx: 10, fill: '#fffbeb', stroke: '#d97706', 'stroke-width': '2', filter: 'url(#sh)' }));
+    s5.appendChild(el('rect', { x: colX(25) + 6, y: 822, width: 108, height: 26, rx: 13, fill: '#cbd5e1', stroke: '#475569', 'stroke-width': '1.8' }));
+    s5.appendChild(el('rect', { x: colX(25) + 108, y: 827, width: 20, height: 16, rx: 3, fill: '#0f172a' }));
+    s5.appendChild(el('text', { x: colX(25) + 58, y: 838.5, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#0f172a' }, 'DS18B20 PROBE'));
+    s5.appendChild(el('text', { x: colX(25) + 105, y: 866, 'text-anchor': 'middle', 'font-size': '8.6', 'font-weight': '800', fill: '#92400e' }, 'Red→j26 | Yel→j28 | Blk→j30'));
+    s5.appendChild(el('text', { x: colX(25) + 105, y: 880, 'text-anchor': 'middle', 'font-size': '8.2', 'font-weight': '700', fill: '#b45309' }, 'R3 (10kΩ RP0047) across h26 ↔ h28'));
+
+    addWire(s5, `M ${j26.x} 808 L ${j26.x} ${j26.y}`, '#ea580c', 3.2, 'DS18B20 Red (VCC)', 'Probe Red → BB2 j26', '3.3V Power');
+    addDot(s5, j26.x, j26.y, '#ea580c');
+    addWire(s5, `M ${j28.x} 808 L ${j28.x} ${j28.y}`, '#d97706', 3.2, 'DS18B20 Yellow (DATA)', 'Probe Yellow → BB2 j28', '1-Wire Data');
+    addDot(s5, j28.x, j28.y, '#d97706');
+    addWire(s5, `M ${j30.x} 808 L ${j30.x} ${j30.y}`, '#0f172a', 3.2, 'DS18B20 Black (GND)', 'Probe Black → BB2 j30', 'Ground');
+    addDot(s5, j30.x, j30.y, '#0f172a');
+
+    addWire(s5, `M ${i26.x} ${i26.y} L ${i26.x} ${Y.bb2_3v3}`, '#ea580c', 3, 'DS18B20 3.3V Jumper', 'BB2 i26 → BB2 Bottom Red (+3.3V)', 'Orange Wire');
+    addDot(s5, i26.x, i26.y, '#ea580c'); addDot(s5, i26.x, Y.bb2_3v3, '#ea580c');
+    addWire(s5, `M ${i30.x} ${i30.y} L ${i30.x} ${Y.bb2_gnd}`, '#0f172a', 3, 'DS18B20 GND Jumper', 'BB2 i30 → BB2 Bottom Blue (−)', 'Black Wire');
+    addDot(s5, i30.x, i30.y, '#0f172a'); addDot(s5, i30.x, Y.bb2_gnd, '#0f172a');
+
+    addResistorH(s5, 'bb2', 'h', 26, 28, 'R3:10kΩ', 'R3: 10kΩ Pull-Up (Bag RP0047)', 'BB2 h26 (3.3V) ↔ BB2 h28 (DATA)', 'Cleanly spans 2 columns — NEVER use bag RP0008 (4.7Ω)!');
+    addWire(s5, `M ${f28.x} ${f28.y} L ${f28.x} 614 L ${e6.x} 614 L ${e6.x} ${e6.y}`, '#d97706', 3.2, 'DS18B20 DATA Signal', 'BB2 f28 → BB2 e6 (ESP32 D4)', 'Amber/Yellow Wire — 1-Wire Temp Signal');
+    addDot(s5, f28.x, f28.y, '#d97706'); addDot(s5, e6.x, e6.y, '#d97706');
+
+    // =========================================================================
+    // 9. STEP 6: DM0056 0.96" OLED (TOP HEADER g20–g23, ALL WIRES IN f20–f23!)
+    // =========================================================================
+    const s6 = document.getElementById('step6Layer');
+    const f20 = hole('bb2','f',20), f21 = hole('bb2','f',21), f22 = hole('bb2','f',22), f23 = hole('bb2','f',23);
+    const e15 = hole('bb2','e',15), e12 = hole('bb2','e',12);
+
+    const ox = colX(20) - 14;
+    s6.appendChild(el('rect', { x: ox, y: Y.bb2.g - 4, width: colX(23) - colX(20) + 28, height: 64, rx: 7, fill: '#0f172a', stroke: '#0d9488', 'stroke-width': '2', filter: 'url(#sh)' }));
+    s6.appendChild(el('text', { x: colX(20), y: Y.bb2.g + 8, 'text-anchor': 'middle', 'font-size': '7.2', 'font-weight': '800', fill: '#cbd5e1', class: 'mono' }, 'GND'));
+    s6.appendChild(el('text', { x: colX(21), y: Y.bb2.g + 8, 'text-anchor': 'middle', 'font-size': '7.2', 'font-weight': '800', fill: '#fb923c', class: 'mono' }, 'VCC'));
+    s6.appendChild(el('text', { x: colX(22), y: Y.bb2.g + 8, 'text-anchor': 'middle', 'font-size': '7.2', 'font-weight': '800', fill: '#60a5fa', class: 'mono' }, 'SCL'));
+    s6.appendChild(el('text', { x: colX(23), y: Y.bb2.g + 8, 'text-anchor': 'middle', 'font-size': '7.2', 'font-weight': '800', fill: '#4ade80', class: 'mono' }, 'SDA'));
+    s6.appendChild(el('rect', { x: ox + 6, y: Y.bb2.g + 13, width: colX(23) - colX(20) + 16, height: 40, rx: 3, fill: '#020617', stroke: '#334155' }));
+    s6.appendChild(el('text', { x: (colX(20) + colX(23)) / 2, y: Y.bb2.g + 29, 'text-anchor': 'middle', 'font-size': '7.8', 'font-weight': '800', fill: '#facc15', class: 'mono' }, 'T:26.5C pH:7.12'));
+    s6.appendChild(el('text', { x: (colX(20) + colX(23)) / 2, y: Y.bb2.g + 44, 'text-anchor': 'middle', 'font-size': '7.8', 'font-weight': '800', fill: '#38bdf8', class: 'mono' }, 'TDS:185  OK'));
+
+    // All 4 wires strictly in row f (f20–f23) — ZERO wires at bottom edge!
+    addWire(s6, `M ${f20.x} ${f20.y} L ${f20.x} 638 L ${colX(19)} 638 L ${colX(19)} ${Y.bb2_gnd}`, '#0f172a', 3, 'OLED Pin 1: GND', 'BB2 f20 → Col 19 → BB2 Bottom Blue (−)', 'Black Wire — Top-edge header, GND is leftmost!');
+    addDot(s6, f20.x, f20.y, '#0f172a'); addDot(s6, colX(19), Y.bb2_gnd, '#0f172a');
+
+    addWire(s6, `M ${f21.x} ${f21.y} L ${f21.x} 630 L ${colX(18)} 630 L ${colX(18)} ${Y.bb2_3v3}`, '#ea580c', 3, 'OLED Pin 2: VCC (3.3V)', 'BB2 f21 → Col 18 → BB2 Bottom Red (+3.3V)', 'Orange Wire — Strictly 3.3V!');
+    addDot(s6, f21.x, f21.y, '#ea580c'); addDot(s6, colX(18), Y.bb2_3v3, '#ea580c');
+
+    addWire(s6, `M ${f22.x} ${f22.y} L ${f22.x} 622 L ${e15.x} 622 L ${e15.x} ${e15.y}`, '#2563eb', 3, 'OLED Pin 3: SCL', 'BB2 f22 → BB2 e15 (ESP32 D22)', 'Blue Wire — Hardware I2C Clock');
+    addDot(s6, f22.x, f22.y, '#2563eb'); addDot(s6, e15.x, e15.y, '#2563eb');
+
+    addWire(s6, `M ${f23.x} ${f23.y} L ${f23.x} 605 L ${e12.x} 605 L ${e12.x} ${e12.y}`, '#16a34a', 3, 'OLED Pin 4: SDA', 'BB2 f23 → BB2 e12 (ESP32 D21)', 'Green Wire — Hardware I2C Data');
+    addDot(s6, f23.x, f23.y, '#16a34a'); addDot(s6, e12.x, e12.y, '#16a34a');
+
+    // =========================================================================
+    // 10. STEP 7: 3x TACTILE BUTTONS (BU0007 — EXACT DIAGONAL COLUMN DOTS!)
+    // =========================================================================
+    const s7 = document.getElementById('step7Layer');
+    const drawBtn = (board, c1, c2, label, tipT, tipR) => {
+      const pTL = hole(board,'e',c1), pBR = hole(board,'f',c2);
+      const g = el('g', { class: 'wire-tip' });
+      g.dataset.t = tipT; g.dataset.r = tipR; g.dataset.m = 'Opposite diagonal legs — Zero external resistors (INPUT_PULLUP)';
+      g.appendChild(el('rect', { x: pTL.x - 6, y: pTL.y - 4, width: pBR.x - pTL.x + 12, height: pBR.y - pTL.y + 8, rx: 6, fill: '#1e293b', stroke: '#eab308', 'stroke-width': '2' }));
+      g.appendChild(el('circle', { cx: (pTL.x + pBR.x) / 2, cy: (pTL.y + pBR.y) / 2, r: 10, fill: '#0f172a', stroke: '#94a3b8', 'stroke-width': '1.5' }));
+      g.appendChild(el('text', { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2 + 3, 'text-anchor': 'middle', 'font-size': '7.4', 'font-weight': '800', fill: '#fef08a' }, label));
+      s7.appendChild(g);
+    };
+
+    // BTN 1 (BB1 e31, e33, f31, f33): d31 -> f10 (D33), g33 -> 33.5 -> BB1 GND
+    drawBtn('bb1', 31, 33, 'BTN 1', 'BTN 1: OK / CLEAR / CAL (BU0007)', 'BB1 e31–f33 (Diagonal: d31→D33, g33→GND)');
+    const d31 = hole('bb1','d',31), f10 = hole('bb1','f',10), g33 = hole('bb1','g',33);
+    addWire(s7, `M ${d31.x} ${d31.y} L ${d31.x} 352 L ${f10.x} 352 L ${f10.x} ${f10.y}`, '#d97706', 2.8, 'BTN 1 → ESP32 D33', 'BB1 d31 → BB1 f10 (D33)', 'Gold/Amber Wire — INPUT_PULLUP');
+    addDot(s7, d31.x, d31.y, '#d97706'); addDot(s7, f10.x, f10.y, '#d97706');
+    addWire(s7, `M ${g33.x} ${g33.y} L ${g33.x + 15} ${g33.y} L ${g33.x + 15} ${Y.bb1_gnd}`, '#0f172a', 2.6, 'BTN 1 Diagonal GND', 'BB1 g33 → Col 33.5 → BB1 Top Blue (−)', 'Black Wire — Opposite Diagonal Leg');
+    addDot(s7, g33.x, g33.y, '#0f172a'); addDot(s7, g33.x + 15, Y.bb1_gnd, '#0f172a');
+
+    // BTN 2 (BB1 e36, e38, f36, f38): d36 -> f11 (D32), g38 -> 38.5 -> BB1 GND
+    drawBtn('bb1', 36, 38, 'BTN 2', 'BTN 2: MODE / NEXT (BU0007)', 'BB1 e36–f38 (Diagonal: d36→D32, g38→GND)');
+    const d36 = hole('bb1','d',36), f11 = hole('bb1','f',11), g38 = hole('bb1','g',38);
+    addWire(s7, `M ${d36.x} ${d36.y} L ${d36.x} 360 L ${f11.x} 360 L ${f11.x} ${f11.y}`, '#0d9488', 2.8, 'BTN 2 → ESP32 D32', 'BB1 d36 → BB1 f11 (D32)', 'Teal/Green Wire — INPUT_PULLUP');
+    addDot(s7, d36.x, d36.y, '#0d9488'); addDot(s7, f11.x, f11.y, '#0d9488');
+    addWire(s7, `M ${g38.x} ${g38.y} L ${g38.x + 15} ${g38.y} L ${g38.x + 15} ${Y.bb1_gnd}`, '#0f172a', 2.6, 'BTN 2 Diagonal GND', 'BB1 g38 → Col 38.5 → BB1 Top Blue (−)', 'Black Wire — Opposite Diagonal Leg');
+    addDot(s7, g38.x, g38.y, '#0f172a'); addDot(s7, g38.x + 15, Y.bb1_gnd, '#0f172a');
+
+    // BTN 3 (BB2 e35, e37, f35, f37): d35 -> middle seam -> a11 (D19), g37 -> BB2 GND
+    drawBtn('bb2', 35, 37, 'BTN 3', 'BTN 3: ACTION / STOP (BU0007)', 'BB2 e35–f37 (Diagonal: d35→D19, g37→GND)');
+    const d35 = hole('bb2','d',35), a11 = hole('bb2','a',11), g37 = hole('bb2','g',37);
+    addWire(s7, `M ${d35.x} ${d35.y} L ${d35.x} 504 L ${a11.x} 504 L ${a11.x} ${a11.y}`, '#4f46e5', 2.8, 'BTN 3 → ESP32 D19', 'BB2 d35 → Middle Seam → BB2 a11 (D19)', 'Indigo/Blue Wire — Shares Col 11 a–e strip with c11 (D19)');
+    addDot(s7, d35.x, d35.y, '#4f46e5'); addDot(s7, a11.x, a11.y, '#4f46e5');
+    addWire(s7, `M ${g37.x} ${g37.y} L ${g37.x} ${Y.bb2_gnd}`, '#0f172a', 2.6, 'BTN 3 Diagonal GND', 'BB2 g37 → BB2 Bottom Blue (−)', 'Black Wire — Opposite Diagonal Leg');
+    addDot(s7, g37.x, g37.y, '#0f172a'); addDot(s7, g37.x, Y.bb2_gnd, '#0f172a');
+
+    // =========================================================================
+    // 11. STEP 8: INLINE RED LEDs + CONTINUOUS HALOED PATHS TO RELAY 1 & 2 IN
+    // =========================================================================
+    const s8 = document.getElementById('step8Layer');
+    const f8 = hole('bb1','f',8), f19 = hole('bb1','f',19), j21 = hole('bb1','j',21);
+    const f7 = hole('bb1','f',7), bb1_f23 = hole('bb1','f',23), j25 = hole('bb1','j',25);
+
+    // Red LED 1 (Heater): h19 (-) & h21 (+)
+    addRedLedH(s8, 19, 21, 'h', 'LED 1 (H)', 'Inline Red LED 1 (Heater Active-LOW Fix)', 'Short Leg (−) BB1 h19 ← D26 (f8) | Long Leg (+) BB1 h21 → j21 → Relay 1 IN', 'Drops 1.8V so 3.3V turns MD0486 100% OFF!');
+    addWire(s8, `M ${f8.x} ${f8.y} L ${f19.x} ${f19.y}`, '#f97316', 3.4, 'ESP32 D26 → Red LED 1 (−)', 'BB1 f8 (D26) → BB1 f19 (LED 1 Short Leg −)', 'Bright Orange Wire — Active-LOW: LOW=ON, HIGH=OFF', null, true);
+    addDot(s8, f8.x, f8.y, '#f97316'); addDot(s8, f19.x, f19.y, '#f97316');
+
+    // Red LED 2 (Pump): h23 (-) & h25 (+)
+    addRedLedH(s8, 23, 25, 'h', 'LED 2 (P)', 'Inline Red LED 2 (Pump Active-LOW Fix)', 'Short Leg (−) BB1 h23 ← D27 (f7) | Long Leg (+) BB1 h25 → j25 → Relay 2 IN', 'Drops 1.8V so 3.3V turns MD0486 100% OFF!');
+    addWire(s8, `M ${f7.x} ${f7.y} L ${f7.x} 368 L ${bb1_f23.x} 368 L ${bb1_f23.x} ${bb1_f23.y}`, '#0284c7', 3.4, 'ESP32 D27 → Red LED 2 (−)', 'BB1 f7 (D27) → BB1 f23 (LED 2 Short Leg −)', 'Bright Cyan/Blue Wire — Active-LOW: LOW=ON, HIGH=OFF', null, true);
+    addDot(s8, f7.x, f7.y, '#0284c7'); addDot(s8, bb1_f23.x, bb1_f23.y, '#0284c7');
+
+    // Outer Dashed Off-Breadboard Enclosure
+    s8.appendChild(el('rect', { x: 42, y: 922, width: 1476, height: 438, rx: 16, fill: '#fef2f2', stroke: '#dc2626', 'stroke-width': '2.5', 'stroke-dasharray': '10 6' }));
+    s8.appendChild(el('rect', { x: 410, y: 908, width: 740, height: 26, rx: 6, fill: '#b91c1c' }));
+    s8.appendChild(el('text', { x: 780, y: 925, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#fff' }, '⚠ OFF-BREADBOARD HIGH-POWER & ACTUATION ZONE — KEEP IN DRY PLASTIC BOX'));
+
+    // --- BOX 1: S-10-5 SMPS ---
+    s8.appendChild(el('rect', { x: 58, y: 952, width: 344, height: 390, rx: 12, fill: '#fff', stroke: '#1e3a8a', 'stroke-width': '2', filter: 'url(#sh)' }));
+    s8.appendChild(el('rect', { x: 58, y: 952, width: 344, height: 28, rx: 10, fill: '#1e3a8a' }));
+    s8.appendChild(el('rect', { x: 58, y: 968, width: 344, height: 12, fill: '#1e3a8a' }));
+    s8.appendChild(el('text', { x: 230, y: 971, 'text-anchor': 'middle', 'font-size': '10.8', 'font-weight': '800', fill: '#fff' }, 'S-10-5 SMPS (5.00V 2A — PS0001)'));
+    s8.appendChild(el('rect', { x: 76, y: 996, width: 308, height: 126, rx: 8, fill: '#e2e8f0', stroke: '#64748b', 'stroke-width': '1.5' }));
+    s8.appendChild(el('text', { x: 230, y: 1020, 'text-anchor': 'middle', 'font-size': '11.5', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, 'MODEL: S-10-5 (5.00V 2A)'));
+    s8.appendChild(el('text', { x: 230, y: 1044, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '700', fill: '#78350f' }, 'AC IN: L (Brown) | N (Blue) | ⏚ (Grn/Yel)'));
+    s8.appendChild(el('text', { x: 372, y: 1080, 'text-anchor': 'end', 'font-size': '10.2', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, '+V (5.00V) ●'));
+    s8.appendChild(el('text', { x: 372, y: 1106, 'text-anchor': 'end', 'font-size': '10.2', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, '−V (GND) ●'));
+    s8.appendChild(el('rect', { x: 76, y: 1180, width: 308, height: 32, rx: 6, fill: '#fef9c3', stroke: '#ca8a04' }));
+    s8.appendChild(el('text', { x: 230, y: 1200, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: '#854d0e' }, 'Tune to 5.00V w/ 9205A BEFORE connecting!'));
+    s8.appendChild(el('rect', { x: 76, y: 1296, width: 308, height: 32, rx: 6, fill: '#fef2f2', stroke: '#fca5a5' }));
+    s8.appendChild(el('text', { x: 230, y: 1316, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: '#b91c1c' }, '⚡ Powers ESP32 & Relays TOGETHER (Safe)'));
+
+    // --- BOX 2: RELAY 1 (HEATER) ---
+    s8.appendChild(el('rect', { x: 438, y: 952, width: 492, height: 390, rx: 12, fill: '#fff', stroke: '#dc2626', 'stroke-width': '2.2', filter: 'url(#sh)' }));
+    s8.appendChild(el('rect', { x: 438, y: 952, width: 492, height: 28, rx: 10, fill: '#b91c1c' }));
+    s8.appendChild(el('rect', { x: 438, y: 968, width: 492, height: 12, fill: '#b91c1c' }));
+    s8.appendChild(el('text', { x: 684, y: 971, 'text-anchor': 'middle', 'font-size': '10.8', 'font-weight': '800', fill: '#fff' }, 'RELAY 1 (MD0486 Active-LOW PNP) — 230V AC HEATER'));
+
+    s8.appendChild(el('rect', { x: 634, y: 1018, width: 156, height: 96, rx: 6, fill: '#2563eb', stroke: '#1e3a8a', 'stroke-width': '2' }));
+    s8.appendChild(el('text', { x: 712, y: 1054, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: '#fff', class: 'mono' }, 'JQC3F-05VDC-C'));
+    s8.appendChild(el('text', { x: 712, y: 1072, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#dbeafe' }, '10A 250VAC (MD0486)'));
+    s8.appendChild(el('text', { x: 712, y: 1092, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#fef08a' }, 'Active-LOW PNP'));
+
+    s8.appendChild(el('text', { x: 798, y: 1036, 'font-size': '8.8', 'font-weight': '800', fill: '#f97316', class: 'mono' }, 'IN (LED 1 +)'));
+    s8.appendChild(el('text', { x: 798, y: 1062, 'font-size': '8.8', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, 'GND'));
+    s8.appendChild(el('text', { x: 798, y: 1088, 'font-size': '8.8', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, 'VCC (+5V)'));
+
+    s8.appendChild(el('text', { x: 626, y: 1036, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#78350f', class: 'mono' }, '常开 (NO)'));
+    s8.appendChild(el('text', { x: 626, y: 1062, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#78350f', class: 'mono' }, '公共端 (COM)'));
+    s8.appendChild(el('text', { x: 626, y: 1097, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#64748b', class: 'mono' }, '常闭 (NC) EMPTY'));
+
+    // Continuous Haloed Orange Wire: BB1 j21 -> middle seam -> Col 32 channel -> Relay 1 IN (790, 1042)
+    addWire(s8, `M ${j21.x} ${j21.y} L ${j21.x} 478 L ${colX(32)} 478 L ${colX(32)} 938 L 912 938 L 912 1042 L 790 1042`, '#f97316', 3.4, 'CONTINUOUS: Red LED 1 (+) → Relay 1 IN', 'BB1 j21 → Middle Seam → Open Col 32 → Relay 1 IN', 'Unbroken Orange Wire — Active-LOW Signal via Red LED 1', null, true);
+    addDot(s8, j21.x, j21.y, '#f97316'); addDot(s8, 790, 1042, '#f97316');
+
+    // --- BOX 3: RELAY 2 (PUMP) ---
+    s8.appendChild(el('rect', { x: 966, y: 952, width: 536, height: 390, rx: 12, fill: '#fff', stroke: '#2563eb', 'stroke-width': '2.2', filter: 'url(#sh)' }));
+    s8.appendChild(el('rect', { x: 966, y: 952, width: 536, height: 28, rx: 10, fill: '#1d4ed8' }));
+    s8.appendChild(el('rect', { x: 966, y: 968, width: 536, height: 12, fill: '#1d4ed8' }));
+    s8.appendChild(el('text', { x: 1234, y: 971, 'text-anchor': 'middle', 'font-size': '10.8', 'font-weight': '800', fill: '#fff' }, 'RELAY 2 (MD0486 Active-LOW PNP) + 5V PUMP (RB0127)'));
+
+    s8.appendChild(el('rect', { x: 1170, y: 1018, width: 156, height: 96, rx: 6, fill: '#2563eb', stroke: '#1e3a8a', 'stroke-width': '2' }));
+    s8.appendChild(el('text', { x: 1248, y: 1054, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: '#fff', class: 'mono' }, 'JQC3F-05VDC-C'));
+    s8.appendChild(el('text', { x: 1248, y: 1072, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '700', fill: '#dbeafe' }, '5V DC Switch (MD0486)'));
+    s8.appendChild(el('text', { x: 1248, y: 1092, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: '#fef08a' }, 'Active-LOW PNP'));
+
+    s8.appendChild(el('text', { x: 1334, y: 1036, 'font-size': '8.8', 'font-weight': '800', fill: '#0284c7', class: 'mono' }, 'IN (LED 2 +)'));
+    s8.appendChild(el('text', { x: 1334, y: 1062, 'font-size': '8.8', 'font-weight': '800', fill: '#0f172a', class: 'mono' }, 'GND'));
+    s8.appendChild(el('text', { x: 1334, y: 1088, 'font-size': '8.8', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, 'VCC (+5V)'));
+
+    s8.appendChild(el('text', { x: 1162, y: 1036, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, '常开 (NO)'));
+    s8.appendChild(el('text', { x: 1162, y: 1062, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#dc2626', class: 'mono' }, '公共端 (COM)'));
+    s8.appendChild(el('text', { x: 1162, y: 1097, 'text-anchor': 'end', 'font-size': '8.6', 'font-weight': '800', fill: '#64748b', class: 'mono' }, '常闭 (NC) EMPTY'));
+
+    // Continuous Haloed Cyan/Blue Wire: BB1 j25 -> middle seam -> Col 40 channel -> Relay 2 IN (1326, 1042)
+    addWire(s8, `M ${j25.x} ${j25.y} L ${j25.x} 492 L ${colX(40)} 492 L ${colX(40)} 938 L 1420 938 L 1420 1042 L 1326 1042`, '#0284c7', 3.4, 'CONTINUOUS: Red LED 2 (+) → Relay 2 IN', 'BB1 j25 → Middle Seam → Open Col 40 → Relay 2 IN', 'Unbroken Cyan/Blue Wire — ONLY wire connected to Relay 2 IN!', null, true);
+    addDot(s8, j25.x, j25.y, '#0284c7'); addDot(s8, 1326, 1042, '#0284c7');
+
+    // =========================================================================
+    // 12. STEP 9: 1N4007 FLYBACK DIODE + 5V PUMP RB0127 & 230V HEATER
+    // =========================================================================
+    const s9 = document.getElementById('step9Layer');
+
+    // 230V Heater Wiring inside Box 2
+    s9.appendChild(el('rect', { x: 454, y: 1172, width: 158, height: 112, rx: 8, fill: '#fef2f2', stroke: '#991b1b', 'stroke-width': '1.8' }));
+    s9.appendChild(el('text', { x: 533, y: 1194, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#991b1b' }, '230V WALL PLUG'));
+    s9.appendChild(el('text', { x: 464, y: 1218, 'font-size': '9.4', 'font-weight': '800', fill: '#78350f' }, 'L (LIVE - Brown)'));
+    s9.appendChild(el('text', { x: 464, y: 1244, 'font-size': '9.4', 'font-weight': '800', fill: '#1d4ed8' }, 'N (NEUTRAL - Blue)'));
+    s9.appendChild(el('text', { x: 464, y: 1270, 'font-size': '9.4', 'font-weight': '800', fill: '#15803d' }, 'E (EARTH - Grn/Yel)'));
+
+    s9.appendChild(el('rect', { x: 744, y: 1172, width: 168, height: 112, rx: 8, fill: '#fef2f2', stroke: '#dc2626', 'stroke-width': '1.8' }));
+    s9.appendChild(el('text', { x: 828, y: 1194, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#b91c1c' }, 'AQUARIUM HEATER'));
+    s9.appendChild(el('text', { x: 828, y: 1218, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: '#78350f' }, 'LIVE ← Relay NO'));
+    s9.appendChild(el('text', { x: 828, y: 1244, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: '#1d4ed8' }, 'NEUTRAL (Direct)'));
+    s9.appendChild(el('text', { x: 828, y: 1270, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: '#15803d' }, 'EARTH (Direct)'));
+
+    addWire(s9, 'M 464 1214 L 448 1214 L 448 1068 L 634 1068', '#78350f', 3.4, '230V LIVE (Plug → COM)', 'Wall Plug LIVE (Brown) → Relay 1 公共端 (COM)', 'Cut ONLY Brown LIVE wire!');
+    addWire(s9, 'M 634 1042 L 516 1042 L 516 1162 L 828 1162 L 828 1172', '#78350f', 3.4, '230V Switched LIVE (NO → Heater)', 'Relay 1 常开 (NO) → Heater LIVE (Brown)', 'Fail-Safe OFF when coil unpowered');
+    addWire(s9, 'M 612 1240 L 744 1240', '#2563eb', 3.4, '230V NEUTRAL (Direct)', 'Wall Plug NEUTRAL (Blue) → Heater NEUTRAL', 'Never cut Neutral!');
+    addWire(s9, 'M 612 1266 L 744 1266', '#16a34a', 3, '230V EARTH (Direct)', 'Wall Plug EARTH → Heater EARTH', 'Unbroken direct if 3-pin plug', '8 4');
+    s9.appendChild(el('rect', { x: 454, y: 1296, width: 458, height: 32, rx: 6, fill: '#dc2626' }));
+    s9.appendChild(el('text', { x: 683, y: 1316, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: '#fff' }, '⚡ 230V AC — SWITCH LIVE (BROWN) ONLY • KEEP IN PLASTIC BOX'));
+
+    // 1N4007 Flyback Diode on BB1 b42 (SILVER BAND +) & b44 (PLAIN BLACK -)
+    const b42 = hole('bb1','b',42), b44 = hole('bb1','b',44), c42 = hole('bb1','c',42), d42 = hole('bb1','d',42), a44 = hole('bb1','a',44), d44 = hole('bb1','d',44);
+
+    s9.appendChild(el('rect', { x: colX(36), y: 146, width: 295, height: 22, rx: 6, fill: '#fef9c3', stroke: '#ca8a04', 'stroke-width': '1.5' }));
+    s9.appendChild(el('text', { x: colX(36) + 147, y: 160.5, 'text-anchor': 'middle', 'font-size': '8.6', 'font-weight': '800', fill: '#854d0e' }, '1N4007: SILVER BAND → Col 42 (+), BLACK → Col 44 (−)'));
+
+    const dg = el('g', { class: 'wire-tip' });
+    dg.dataset.t = 'Black 1N4007 Flyback Diode (DI0002)';
+    dg.dataset.r = 'SILVER BAND → BB1 b42 (+) | PLAIN BLACK → BB1 b44 (−)';
+    dg.dataset.m = 'Absorbs pump motor turn-off spikes so ESP32 never reboots!';
+    dg.appendChild(el('line', { x1: b42.x, y1: b42.y, x2: b44.x, y2: b44.y, stroke: '#64748b', 'stroke-width': '3.5' }));
+    dg.appendChild(el('rect', { x: b42.x + 10, y: b42.y - 8, width: 40, height: 16, rx: 4, fill: '#0f172a', stroke: '#334155' }));
+    dg.appendChild(el('rect', { x: b42.x + 14, y: b42.y - 8, width: 8, height: 16, fill: '#e2e8f0' }));
+    dg.appendChild(el('circle', { cx: b42.x, cy: b42.y, r: 4, fill: '#dc2626' }));
+    dg.appendChild(el('circle', { cx: b44.x, cy: b44.y, r: 4, fill: '#0f172a' }));
+    s9.appendChild(dg);
+
+    // BB1 a44 -> BB1 Top Blue (GND)
+    addWire(s9, `M ${a44.x} ${a44.y} L ${a44.x} ${Y.bb1_gnd}`, '#0f172a', 3.2, 'Diode & Pump GND Return', 'BB1 a44 → BB1 Top Blue (−)', 'Black Jumper — Grounds Diode Plain Black & Pump (−)');
+    addDot(s9, a44.x, a44.y, '#0f172a'); addDot(s9, a44.x, Y.bb1_gnd, '#0f172a');
+
+    // Relay 2 NO (TOP-LEFT: 1170, 1042) -> Continuous RED wire cleanly up Col 42 channel to BB1 d42!
+    addWire(s9, `M 1170 1042 L 986 1042 L 986 900 L ${colX(42)} 900 L ${colX(42)} ${d42.y}`, '#dc2626', 3.4, 'CONTINUOUS: Relay 2 NO → 1N4007 Silver Band (+)', 'Relay 2 常开 (NO, Top-Left) → BB1 d42', 'Switched +5V to Pump & Diode Silver Band (NEVER touches Relay 2 IN!)', null, true);
+    addDot(s9, 1170, 1042, '#dc2626'); addDot(s9, d42.x, d42.y, '#dc2626');
+
+    // Pump Card inside Box 3
+    s9.appendChild(el('rect', { x: 988, y: 1172, width: 492, height: 112, rx: 12, fill: '#f8fafc', stroke: '#475569', 'stroke-width': '2' }));
+    s9.appendChild(el('rect', { x: 1006, y: 1192, width: 88, height: 70, rx: 10, fill: '#ffffff', stroke: '#64748b', 'stroke-width': '2' }));
+    s9.appendChild(el('text', { x: 1050, y: 1226, 'text-anchor': 'middle', 'font-size': '9.6', 'font-weight': '800', fill: '#0f172a' }, 'RB0127'));
+    s9.appendChild(el('text', { x: 1050, y: 1242, 'text-anchor': 'middle', 'font-size': '8.4', 'font-weight': '700', fill: '#475569' }, '5V PUMP'));
+    s9.appendChild(el('text', { x: 1110, y: 1210, 'font-size': '10.2', 'font-weight': '800', fill: '#dc2626' }, 'RED (+) ← BB1 c42 (Diode SILVER BAND)'));
+    s9.appendChild(el('text', { x: 1110, y: 1236, 'font-size': '10.2', 'font-weight': '800', fill: '#0f172a' }, 'BLACK (−) ← BB1 d44 (Diode BLACK / GND)'));
+    s9.appendChild(el('text', { x: 1110, y: 1262, 'font-size': '9.2', 'font-weight': '700', fill: '#1e40af' }, '7–8mm Tubing • Must stay submerged!'));
+    s9.appendChild(el('rect', { x: 988, y: 1296, width: 492, height: 32, rx: 6, fill: '#fef9c3', stroke: '#ca8a04', 'stroke-width': '1.5' }));
+    s9.appendChild(el('text', { x: 1234, y: 1316, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: '#854d0e' }, '✓ 1N4007 Diode on BB1 b42–b44 protects ESP32 from pump spikes!'));
+
+    // Continuous Pump Wires down Right Margin
+    addWire(s9, `M ${c42.x} ${c42.y} L 1528 ${c42.y} L 1528 1206 L 1480 1206`, '#ef4444', 3, 'Pump RED (+) Wire', 'BB1 c42 → Right Margin → RB0127 Pump RED (+)', 'Shares Col 42 with Diode Silver Band & Relay 2 NO');
+    addDot(s9, c42.x, c42.y, '#ef4444');
+    addWire(s9, `M ${d44.x} ${d44.y} L 1542 ${d44.y} L 1542 1232 L 1480 1232`, '#0f172a', 3, 'Pump BLACK (−) Wire', 'BB1 d44 → Right Margin → RB0127 Pump BLACK (−)', 'Shares Col 44 with Diode Plain Black & GND');
+    addDot(s9, d44.x, d44.y, '#0f172a');
+
+    // =========================================================================
+    // 13. TOOLTIPS, INTERNAL STRIPS TOGGLE & STEP FILTER
+    // =========================================================================
+    const tooltip = document.getElementById('tooltip');
+    document.querySelectorAll('.wire-tip').forEach(node => {
+      node.addEventListener('mouseenter', () => {
+        document.getElementById('ttT').textContent = node.dataset.t || '';
+        document.getElementById('ttR').innerHTML = node.dataset.r ? `<strong>Route:</strong> ${node.dataset.r}` : '';
+        document.getElementById('ttM').innerHTML = node.dataset.m ? `<strong>Note:</strong> ${node.dataset.m}` : '';
+        tooltip.style.display = 'block';
+      });
+      node.addEventListener('mousemove', (e) => {
+        tooltip.style.left = Math.min(window.innerWidth - 410, e.clientX + 14) + 'px';
+        tooltip.style.top  = Math.min(window.innerHeight - 100, e.clientY + 14) + 'px';
+      });
+      node.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+    });
+
+    document.getElementById('metalStripsToggle').addEventListener('change', (e) => {
+      stripsLayer.setAttribute('opacity', e.target.checked ? '1' : '0');
+    });
+
+    const stepInfo = {
+      all:   { t:'All Steps — Mathematically Exact Dual-Breadboard Pin-to-Pin Schematic', d:'Every single wire is drawn continuously from exact pin/hole to exact pin/hole with dead-center hole dots, zero shortcuts, and haloed signal routing.', c:'Test Steps 1–7 on Laptop USB first (pull VIN at BB1 f2). Verify Red LED 1 & 2 click relays cleanly on GND and stay OFF on 3.3V before connecting 230V!' },
+      step1: { t:'1. Power Rails & Continuous S-10-5 SMPS Bus', d:'S-10-5 +V (5.00V) routes up left margin to BB1 Red (+5V) and branches to Relay 1 VCC, Relay 2 VCC, and Relay 2 COM. S-10-5 −V (GND) routes to BOTH BB2 Blue (−) and BB1 Blue (−) and both relay GNDs. Pull VIN jumper (BB1 f2) for USB!', c:'NEVER bridge BB1 5V Red rail to BB2 3.3V Orange rail!' },
+      step2: { t:'2. ESP32 MD0935 Mount (BB1 i2–i16 & BB2 c2–c16)', d:'Seat ESP32 gently across the unused middle spacer rail (Silver RF Chip UP, USB-C Left). Row b on BB2 is electrically identical to row c.', c:'Check that no pins are bent underneath before pressing firmly.' },
+      step3: { t:'3. MD0415 pH Sensor + 2× 10kΩ Voltage Divider (RP0047)', d:'V+→BB1 5V, G→BB1 GND, Po→BB1 a20. R1 (10kΩ) spans c20–c24; R2 (10kΩ) spans d24–d28; a28→GND. Safe midpoint e24→f13 (D34).', c:'Verify BB1 Col 24 to GND is ≤ 2.50V with 9205A BEFORE plugging into D34!' },
+      step4: { t:'4. MD0838 TDS Sensor (Switched 3.3V on D25)', d:'− (Black)→BB1 GND, + (Red)→BB1 f9 (D25), A (Signal)→BB1 f12 (D35). Output is 0–2.3V safe directly on ADC1.', c:'GPIO-switched power on D25 prevents ground-loop noise with your pH probe.' },
+      step5: { t:'5. DS18B20 Waterproof Temp Probe (MD0094) + 10kΩ Pull-Up', d:'Red→j26 (i26→3.3V), Yellow→j28 (f28→e6 D4), Black→j30 (i30→GND). R3 (10kΩ RP0047) spans cleanly across h26 ↔ h28.', c:'Use bag RP0047 (10kΩ) ONLY — NEVER use bag RP0008 (4.7Ω)!' },
+      step6: { t:'6. DM0056 0.96" OLED Display (Top Header g20–g23)', d:'Top 4-pin header plugs into g20–g23 (screen overhangs h–j). All 4 wires plug into row f directly above: f20→GND, f21→3.3V, f22→e15 (D22), f23→e12 (D21).', c:'Pin 1 (Col 20) is GND! Power VCC strictly from 3.3V.' },
+      step7: { t:'7. 3× BU0007 Tactile Buttons (Exact Diagonal Legs)', d:'BTN 1 (e31–f33): d31→f10 (D33), g33→GND. BTN 2 (e36–f38): d36→f11 (D32), g38→GND. BTN 3 (e35–f37): d35→a11 (D19), g37→GND.', c:'Opposite diagonal corners guarantee zero permanent shorts!' },
+      step8: { t:'8. Inline Red LEDs (Active-LOW PNP Fix) + Relay 1 & Relay 2', d:'LED 1 (h19−/h21+): D26 (f8)→f19; j21→continuous Orange wire down Col 32→Relay 1 IN. LED 2 (h23−/h25+): D27 (f7)→f23; j25→continuous Cyan wire down Col 40→Relay 2 IN.', c:'Code is Active-LOW (LOW=ON, HIGH=OFF). Power ESP32 & Relays TOGETHER from S-10-5!' },
+      step9: { t:'9. 1N4007 Flyback Diode + 5V Pump & 230V Heater', d:'1N4007 on BB1 b42 (SILVER BAND +) & b44 (PLAIN BLACK −). Relay 2 NO→d42, Pump+→c42, Pump−→d44, a44→GND. Relay 1 switches ONLY 230V Brown LIVE (COM & NO).', c:'SILVER BAND MUST face Col 42 (+)! Keep pump submerged!' }
+    };
+
+    document.querySelectorAll('#stepFilterRow .pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const s = btn.dataset.step;
+        document.querySelectorAll('#stepFilterRow .pill').forEach(b => b.classList.toggle('active', b.dataset.step === s));
+        document.querySelectorAll('#mainSvg .step-group').forEach(grp => {
+          grp.classList.toggle('dimmed', s !== 'all' && grp.dataset.step !== s);
+        });
+        const info = stepInfo[s];
+        document.getElementById('sdTitle').textContent = info.t;
+        document.getElementById('sdDesc').textContent = info.d;
+        document.getElementById('sdCheck').textContent = info.c;
+      });
+    });
+
+    // =========================================================================
+    // 14. TAB 2: PIN STRIPS & 34-ROW MASTER CHECKLIST (100% SYNCED!)
+    // =========================================================================
+    document.getElementById('topPinStrip').innerHTML = espTop.map(p => `
+      <div class="pin-cell ${p.cls}"><div class="p-col mono">BB1 i${p.col}</div><div class="p-name mono">${p.pin}</div><div class="p-role">${p.role}</div></div>
+    `).join('');
+    document.getElementById('botPinStrip').innerHTML = espBot.map(p => `
+      <div class="pin-cell ${p.cls}"><div class="p-col mono">BB2 c${p.col}</div><div class="p-name mono">${p.pin}</div><div class="p-role">${p.role}</div></div>
+    `).join('');
+
+    const masterWires = [
+      { id:'w1',  st:'Step 1', fr:'S-10-5 +V (5.00V)', to:'BB1 Top Red (+5V), R1 VCC, R2 VCC, R2 COM', c:'Red', sw:'#dc2626', n:'Powers ESP32 & Relays TOGETHER' },
+      { id:'w2',  st:'Step 1', fr:'S-10-5 −V (GND)', to:'BB1 & BB2 Blue (−), R1 GND, R2 GND', c:'Black', sw:'#0f172a', n:'Shared 0V Common Ground Bus' },
+      { id:'w3',  st:'Step 1', fr:'ESP32 VIN (BB1 f2)', to:'BB1 Top Red (+5V) Rail', c:'Red', sw:'#dc2626', n:'UNPLUG for Laptop USB-C!' },
+      { id:'w4',  st:'Step 1', fr:'ESP32 Top GND (BB1 f3)', to:'BB1 Top Blue (−) Rail', c:'Black', sw:'#0f172a', n:'Top Ground' },
+      { id:'w5',  st:'Step 1', fr:'ESP32 3V3 (BB2 e2)', to:'BB2 Bottom Red (+3.3V) Rail', c:'Orange', sw:'#ea580c', n:'NEVER touch 5V rail!' },
+      { id:'w6',  st:'Step 1', fr:'ESP32 Bot GND (BB2 e3)', to:'BB2 Bottom Blue (−) Rail', c:'Black', sw:'#0f172a', n:'Bottom Ground' },
+      { id:'w7',  st:'Step 2', fr:'ESP32 MD0935 (Chip UP)', to:'BB1 i2–i16 & BB2 c2–c16', c:'PCB', sw:'#0f172a', n:'Row b is electrically identical' },
+      { id:'w8',  st:'Step 3', fr:'MD0415 V+ (5V)', to:'BB1 Top Red (+5V) Rail', c:'Red', sw:'#dc2626', n:'pH Board Power' },
+      { id:'w9',  st:'Step 3', fr:'MD0415 G (GND)', to:'BB1 Top Blue (−) Rail', c:'Black', sw:'#0f172a', n:'Leave To & Do empty' },
+      { id:'w10', st:'Step 3', fr:'MD0415 Po (0–5V Out)', to:'BB1 a20', c:'Purple', sw:'#7c3aed', n:'Enters 10kΩ Divider' },
+      { id:'w11', st:'Step 3', fr:'R1: 10kΩ (Bag RP0047)', to:'BB1 c20 → BB1 c24', c:'10kΩ', sw:'#b45309', n:'Top half of divider' },
+      { id:'w12', st:'Step 3', fr:'R2: 10kΩ (Bag RP0047)', to:'BB1 d24 → BB1 d28', c:'10kΩ', sw:'#b45309', n:'Bottom half of divider' },
+      { id:'w13', st:'Step 3', fr:'Divider GND (BB1 a28)', to:'BB1 Top Blue (−) Rail', c:'Black', sw:'#0f172a', n:'Grounds R2' },
+      { id:'w14', st:'Step 3', fr:'pH Midpoint (BB1 e24)', to:'BB1 f13 (ESP32 D34)', c:'Purple', sw:'#7c3aed', n:'Verify ≤ 2.50V first!' },
+      { id:'w15', st:'Step 4', fr:'MD0838 − (Black)', to:'BB1 Top Blue (−) Rail', c:'Black', sw:'#0f172a', n:'TDS Ground' },
+      { id:'w16', st:'Step 4', fr:'MD0838 + (Red)', to:'BB1 f9 (ESP32 D25)', c:'Blue', sw:'#2563eb', n:'Switched 3.3V GPIO (3–6mA)' },
+      { id:'w17', st:'Step 4', fr:'MD0838 A (Signal)', to:'BB1 f12 (ESP32 D35)', c:'Cyan', sw:'#0284c7', n:'0–2.3V Direct ADC1' },
+      { id:'w18', st:'Step 5', fr:'DS18B20 Red (VCC)', to:'BB2 j26 & i26 → BB2 Bottom Red (+3.3V)', c:'Orange', sw:'#ea580c', n:'Temp Power' },
+      { id:'w19', st:'Step 5', fr:'DS18B20 Yellow (DATA)', to:'BB2 j28 & f28 → BB2 e6 (D4)', c:'Amber', sw:'#d97706', n:'1-Wire Signal' },
+      { id:'w20', st:'Step 5', fr:'DS18B20 Black (GND)', to:'BB2 j30 & i30 → BB2 Bottom Blue (−)', c:'Black', sw:'#0f172a', n:'Temp Ground' },
+      { id:'w21', st:'Step 5', fr:'R3: 10kΩ (Bag RP0047)', to:'BB2 h26 ↔ BB2 h28', c:'10kΩ', sw:'#b45309', n:'NEVER use RP0008 (4.7Ω)!' },
+      { id:'w22', st:'Step 6', fr:'OLED Pin 1: GND (g20)', to:'BB2 f20 → Col 19 → BB2 Bottom Blue (−)', c:'Black', sw:'#0f172a', n:'Top-edge header, GND first!' },
+      { id:'w23', st:'Step 6', fr:'OLED Pin 2: VCC (g21)', to:'BB2 f21 → Col 18 → BB2 Bottom Red (+3.3V)', c:'Orange', sw:'#ea580c', n:'Strictly 3.3V!' },
+      { id:'w24', st:'Step 6', fr:'OLED Pin 3: SCL (g22)', to:'BB2 f22 → BB2 e15 (ESP32 D22)', c:'Blue', sw:'#2563eb', n:'I2C Clock' },
+      { id:'w25', st:'Step 6', fr:'OLED Pin 4: SDA (g23)', to:'BB2 f23 → BB2 e12 (ESP32 D21)', c:'Green', sw:'#16a34a', n:'I2C Data' },
+      { id:'w26', st:'Step 7', fr:'BTN 1 (BB1 e31–f33)', to:'d31→f10 (D33) & g33→Col 33.5→BB1 GND', c:'Amber', sw:'#d97706', n:'Diagonal legs, 0 resistors' },
+      { id:'w27', st:'Step 7', fr:'BTN 2 (BB1 e36–f38)', to:'d36→f11 (D32) & g38→Col 38.5→BB1 GND', c:'Teal', sw:'#0d9488', n:'Diagonal legs, 0 resistors' },
+      { id:'w28', st:'Step 7', fr:'BTN 3 (BB2 e35–f37)', to:'d35→a11 (D19) & g37→BB2 GND', c:'Indigo', sw:'#4f46e5', n:'Diagonal legs, 0 resistors' },
+      { id:'w29', st:'Step 8', fr:'Inline Red LED 1 (Heater)', to:'Short (−) BB1 h19 | Long (+) BB1 h21', c:'Red LED', sw:'#dc2626', n:'Active-LOW PNP 1.8V Fix!' },
+      { id:'w30', st:'Step 8', fr:'ESP32 D26 → LED 1 → Relay 1', to:'BB1 f8→f19 (−) | j21 (+)→Col 32→Relay 1 IN', c:'Orange', sw:'#f97316', n:'Continuous Orange signal path' },
+      { id:'w31', st:'Step 8', fr:'Inline Red LED 2 (Pump)', to:'Short (−) BB1 h23 | Long (+) BB1 h25', c:'Red LED', sw:'#dc2626', n:'Active-LOW PNP 1.8V Fix!' },
+      { id:'w32', st:'Step 8', fr:'ESP32 D27 → LED 2 → Relay 2', to:'BB1 f7→f23 (−) | j25 (+)→Col 40→Relay 2 IN', c:'Cyan', sw:'#0284c7', n:'Continuous Cyan signal path' },
+      { id:'w33', st:'Step 9', fr:'Black 1N4007 Diode (DI0002)', to:'BB1 b42 (SILVER +) ↔ BB1 b44 (BLACK −)', c:'Diode', sw:'#0f172a', n:'SILVER BAND → Col 42 (+)!' },
+      { id:'w34', st:'Step 9', fr:'Pump RB0127 + Relay 2 NO', to:'NO→d42 | Pump+→c42 | Pump−→d44 | a44→GND', c:'Red/Blk', sw:'#dc2626', n:'Relay 1: 230V Brown LIVE only!' }
+    ];
+
+    const wireBody = document.getElementById('masterWireBody');
+    function renderWires() {
+      wireBody.innerHTML = masterWires.map(w => {
+        const chk = !!state[w.id];
+        return `
+          <tr class="${chk ? 'row-done' : ''}" id="row-${w.id}">
+            <td><input type="checkbox" class="w-chk" data-id="${w.id}" ${chk ? 'checked' : ''} /></td>
+            <td style="font-weight:800;color:var(--primary);white-space:nowrap">${w.st}</td>
+            <td class="mono" style="font-size:11.5px;font-weight:700">${w.fr}</td>
+            <td class="mono" style="font-size:11.5px;font-weight:700;color:#0f172a">${w.to}</td>
+            <td><span class="color-pill"><span class="swatch" style="background:${w.sw}"></span>${w.c}</span> <span style="color:#475569;margin-left:4px">${w.n}</span></td>
+          </tr>
+        `;
+      }).join('');
+      updateWireProgress();
+      document.querySelectorAll('.w-chk').forEach(node => {
+        node.addEventListener('change', () => {
+          state[node.dataset.id] = node.checked; saveState(state);
+          document.getElementById('row-' + node.dataset.id).classList.toggle('row-done', node.checked);
+          updateWireProgress();
+        });
+      });
+    }
+    function updateWireProgress() {
+      const done = masterWires.filter(w => state[w.id]).length;
+      document.getElementById('wireProgressFill').style.width = Math.round((done / masterWires.length) * 100) + '%';
+      const b = document.getElementById('wireProgressBadge');
+      b.textContent = `${done} / ${masterWires.length} Connected`;
+      b.className = done === masterWires.length ? 'badge b-ok' : 'badge b-dig';
+    }
+
+    // =========================================================================
+    // 15. TAB 3: INTERACTIVE 3-BUTTON + OLED SIMULATOR + LIVE RED LEDs
+    // =========================================================================
+    let sim = { mode:'normal', page:0, calStep:0, checkTimer:null, checkSec:0, heaterOn:true, pumpOn:false };
+    const calTargets = ['pH 6.86 (Neutral)', 'pH 4.01 (Acidic)', 'pH 9.18 (Alkaline)', 'TDS (342 ppm Ref)', 'Factory Reset'];
+    const calVolts   = ['1.28V [STABLE]', '1.79V [STABLE]', '0.86V [STABLE]', '1.12V [STABLE]', 'Hold BTN1 to Wipe'];
+
+    function renderSim(logMsg) {
+      if (logMsg) document.getElementById('simLog').textContent = logMsg;
+      document.getElementById('oledRelays').textContent = `H:${sim.heaterOn ? 'ON' : 'OFF'} P:${sim.pumpOn ? 'ON' : 'OFF'}`;
+
+      document.getElementById('simLed1').classList.toggle('on', sim.heaterOn);
+      document.getElementById('simLed2').classList.toggle('on', sim.pumpOn);
+      document.getElementById('simLed1Txt').textContent = sim.heaterOn ? 'D26: LOW → ON' : 'D26: HIGH → OFF';
+      document.getElementById('simLed2Txt').textContent = sim.pumpOn ? 'D27: LOW → ON' : 'D27: HIGH → OFF';
+
+      const h = document.getElementById('oledHeader'), b = document.getElementById('oledBody'),
+            fl = document.getElementById('oledFootL'), fr = document.getElementById('oledFootR');
+
+      if (sim.mode === 'fault') {
+        h.textContent = '⚠ SENSOR FAULT!'; b.textContent = 'pH Probe Dirty/Dry!\nHeater & Pump LOCKED\nClean probe, then\npress BTN 1 (OK).';
+        fl.textContent = 'RELAYS OFF'; fr.textContent = 'BTN1:Clear';
+      } else if (sim.mode === 'checking') {
+        h.textContent = 'SELF-CHECKING...'; b.textContent = `Verifying probe...\nTime left: ${sim.checkSec}s\npH: 7.11 (Stable)\nPlease wait...`;
+        fl.textContent = 'SAFETY GATE'; fr.textContent = 'RELAYS OFF';
+      } else if (sim.mode === 'maint') {
+        h.textContent = 'MAINTENANCE MODE'; b.textContent = 'Water Change Safe!\nHeater: OFF (HIGH)\nPump  : OFF (HIGH)\nAlerts: PAUSED';
+        fl.textContent = 'HOLD BTN2'; fr.textContent = 'to Resume';
+      } else if (sim.mode === 'wifi') {
+        h.textContent = 'WI-FI RESET MODE'; b.textContent = 'Credentials wiped!\nConnect to AP:\nAquaGuard-Setup\n[■□■] Scan QR';
+        fl.textContent = 'PROVISIONING'; fr.textContent = 'BTN3:Cancel';
+      } else if (sim.mode === 'kill') {
+        h.textContent = '🛑 EMERGENCY STOP'; b.textContent = 'ALL RELAYS FORCED\nOFF IMMEDIATELY!\nPress BTN 1 (OK)\nto resume normal.';
+        fl.textContent = 'KILLED'; fr.textContent = 'BTN1:Resume';
+      } else if (sim.mode === 'cal') {
+        h.textContent = 'CALIBRATION MODE'; b.textContent = `Target: ${calTargets[sim.calStep]}\nLive  : ${calVolts[sim.calStep]}\nRelays: LOCKED OFF`;
+        fl.textContent = 'BTN1:Save'; fr.textContent = 'BTN2:Next BTN3:Exit';
+      } else {
+        if (sim.page === 0) {
+          h.textContent = 'AQUAGUARD LIVE'; b.textContent = 'pH  : 7.12 (OK)\nTemp: 26.5 °C\nTDS : 185 ppm\nAI  : NORMAL';
+          fl.textContent = 'PG 1/3'; fr.textContent = 'BTN2:Next';
+        } else if (sim.page === 1) {
+          h.textContent = 'TINYML HEALTH'; b.textContent = 'Score : 98 / 100\nDrift : None\nFaults: 0 Active\nNVS Cal: SAVED';
+          fl.textContent = 'PG 2/3'; fr.textContent = 'BTN2:Next';
+        } else {
+          h.textContent = 'PAIRING QR & IP'; b.textContent = '[■□■] Wi-Fi: OK\n[□■□] 192.168.1.42\nScan QR in App to\nlink AquaGuard!';
+          fl.textContent = 'PG 3/3'; fr.textContent = 'BTN2:Next';
+        }
+      }
+    }
+    const stopCheckTimer = () => { if (sim.checkTimer) { clearInterval(sim.checkTimer); sim.checkTimer = null; } };
+
+    document.getElementById('simFaultBtn').addEventListener('click', () => {
+      stopCheckTimer(); sim.mode = 'fault'; sim.heaterOn = false; sim.pumpOn = false;
+      renderSim('Simulated Dirty Sensor Fault! D26 & D27 set HIGH (both Red LEDs OFF). Press BTN 1 to start 15s check.');
+    });
+    document.getElementById('simResetBtn').addEventListener('click', () => {
+      stopCheckTimer(); sim = { mode:'normal', page:0, calStep:0, checkTimer:null, checkSec:0, heaterOn:true, pumpOn:false };
+      renderSim('Simulator reset to Normal Mode. Red LED 1 ON (D26 LOW).');
+    });
+    document.getElementById('btn1Short').addEventListener('click', () => {
+      if (sim.mode === 'fault') {
+        sim.mode = 'checking'; sim.checkSec = 15;
+        renderSim('BTN 1 pressed: Running 15-second live sensor self-check before resuming relays...');
+        sim.checkTimer = setInterval(() => {
+          sim.checkSec--;
+          if (sim.checkSec <= 0) { stopCheckTimer(); sim.mode = 'normal'; sim.heaterOn = true; renderSim('15s Self-check PASSED! Normal operation resumed (Red LED 1 ON).'); }
+          else renderSim();
+        }, 1000);
+      } else if (sim.mode === 'cal') {
+        const saved = calTargets[sim.calStep]; sim.calStep = (sim.calStep + 1) % calTargets.length;
+        renderSim(`Saved ${saved} to ESP32 NVS permanent memory!`);
+      } else if (sim.mode === 'kill') {
+        sim.mode = 'normal'; sim.heaterOn = true; renderSim('Emergency Stop cleared. Normal operation resumed.');
+      } else renderSim('BTN 1 (OK): No active fault to clear.');
+    });
+    document.getElementById('btn1Hold').addEventListener('click', () => {
+      stopCheckTimer(); sim.mode = 'cal'; sim.calStep = 0; sim.heaterOn = false; sim.pumpOn = false;
+      renderSim('Entered Calibration Mode (Both Red LEDs OFF). BTN 2: Next target, BTN 1: Save, BTN 3: Exit.');
+    });
+    document.getElementById('btn2Short').addEventListener('click', () => {
+      if (sim.mode === 'cal') { sim.calStep = (sim.calStep + 1) % calTargets.length; renderSim(`Switched target to ${calTargets[sim.calStep]}.`); }
+      else if (sim.mode === 'normal') { sim.page = (sim.page + 1) % 3; renderSim(`Cycled OLED to Page ${sim.page + 1} of 3.`); }
+    });
+    document.getElementById('btn2Hold').addEventListener('click', () => {
+      stopCheckTimer();
+      if (sim.mode === 'maint') { sim.mode = 'normal'; sim.heaterOn = true; renderSim('Exited Maintenance Mode.'); }
+      else { sim.mode = 'maint'; sim.heaterOn = false; sim.pumpOn = false; renderSim('Entered Maintenance / Water-Change Mode (D26 & D27 HIGH — Relays & Red LEDs OFF).'); }
+    });
+    document.getElementById('btn2Wifi').addEventListener('click', () => {
+      stopCheckTimer(); sim.mode = 'wifi'; sim.heaterOn = false; sim.pumpOn = false;
+      renderSim('Hold 8s: Wi-Fi credentials wiped! Setup portal + QR screen active.');
+    });
+    document.getElementById('btn3Short').addEventListener('click', () => {
+      if (sim.mode === 'cal' || sim.mode === 'wifi') { sim.mode = 'normal'; sim.heaterOn = true; renderSim('Exited safely back to Normal Mode.'); }
+      else if (sim.mode === 'normal') {
+        sim.pumpOn = true; renderSim('Safe 0.4s manual pump prime pulse (D27 LOW → Red LED 2 glows)...');
+        setTimeout(() => { sim.pumpOn = false; renderSim('Pump prime pulse complete (D27 HIGH → Red LED 2 OFF).'); }, 600);
+      }
+    });
+    document.getElementById('btn3Hold').addEventListener('click', () => {
+      stopCheckTimer(); sim.mode = 'kill'; sim.heaterOn = false; sim.pumpOn = false;
+      renderSim('🛑 EMERGENCY KILL triggered! D26 & D27 forced HIGH (Both Relays & Red LEDs OFF).');
+    });
+
+    // =========================================================================
+    // 16. TAB 4: 10-GATE 9205A MULTIMETER SAFETY AUDIT
+    // =========================================================================
+    const safetyGates = [
+      { id:'g1', t:'Gate 1: Zero Short-Circuits Check (5V/GND & 3.3V/GND)', d:'9205A Dial: Continuity (Beep)', p:'With all power unplugged, probe BB1 5V→GND, BB2 3.3V→GND, and 5V→3.3V.', pass:'PASS: NO BEEP (Open Circuit)', fix:'Remove any wire bridging Red (+) to Blue (−) or 5V to 3.3V.' },
+      { id:'g2', t:'Gate 2: S-10-5 SMPS 5.00V Trim Check (Board Unplugged)', d:'9205A Dial: 20V DC', p:'Measure +V to −V on S-10-5 before connecting to BB1.', pass:'PASS: 4.95V – 5.05V DC', fix:'Adjust +V ADJ trim screw to 5.00V.' },
+      { id:'g3', t:'Gate 3: 10kΩ Resistor Verification (Hide RP0008!)', d:'9205A Dial: 20kΩ', p:'Measure R1 (c20–c24), R2 (d24–d28), and R3 (h26–h28) from bag RP0047.', pass:'PASS: ~10.0 kΩ (9.5–10.5 kΩ)', fix:'If 4.7 Ω, STOP — you used banned bag RP0008!' },
+      { id:'g4', t:'Gate 4: pH Voltage Divider Check (ESP32 Unplugged)', d:'9205A Dial: 20V DC', p:'Power MD0415 at 5V with D34 unplugged. Measure BB1 Col 24 to GND.', pass:'PASS: ≤ 2.50V DC (NEVER > 3.30V)', fix:'Check R1 (c20→c24), R2 (d24→d28), and GND jumper a28.' },
+      { id:'g5', t:'Gate 5: OLED DM0056 Top-Edge GND-First Check', d:'Continuity + 20V DC', p:'Confirm BB2 f20 (GND)→Blue Rail, f21 (VCC)→Orange 3.3V Rail.', pass:'PASS: Pin 1 = GND, VCC = 3.30V', fix:'Unplug immediately if GND & VCC are swapped or on 5V!' },
+      { id:'g6', t:'Gate 6: DS18B20 10kΩ Pull-Up Check (Power OFF)', d:'9205A Dial: 20kΩ', p:'Measure resistance between BB2 j26 (Red 3.3V) and BB2 j28 (Yellow DATA).', pass:'PASS: ~10.0 kΩ', fix:'Verify R3 (10kΩ RP0047) sits across BB2 h26–h28.' },
+      { id:'g7', t:'Gate 7: 3× Tactile Button Diagonal Check', d:'9205A Dial: Continuity (Beep)', p:'Probe wired diagonal legs of BTN 1, BTN 2, BTN 3 (power OFF).', pass:'PASS: Silent released; BEEPS pressed', fix:'Move one wire to the opposite diagonal corner.' },
+      { id:'g8', t:'Gate 8: Relay 1 230V AC Unplugged Continuity Check', d:'Continuity Beep (230V OUT!)', p:'With 230V plug OUT of wall, check Plug Live (Brown) to Heater Live via COM & NO.', pass:'PASS: Silent OFF; Neutral direct', fix:'Verify Brown LIVE uses COM (公共端) & NO (常开), NC empty.' },
+      { id:'g9', t:'Gate 9: Black 1N4007 Diode Polarity Check (BB1 b42–b44)', d:'9205A Dial: Diode Mode', p:'Red probe on BB1 b44 (Plain Black / GND), Black probe on BB1 b42 (SILVER BAND / +).', pass:'PASS: ~0.50V–0.70V; OL when probes reversed', fix:'FLIP THE DIODE! Silver band MUST be on BB1 b42 (+) or it shorts 5V!' },
+      { id:'g10', isNew:true, t:'Gate 10: Confirmed Active-LOW Red LED 3.3V OFF / GND CLICK Test', d:'Live 3.3V vs GND Tap (230V OUT!)', p:'Tap LED Short Leg (−) to 3V3 then GND on both relays. Confirm ESP32 & Relays share the same S-10-5 power source.', pass:'PASS: 3V3 = Both LEDs 100% OFF | GND = Firm CLICK + Both LEDs ON', fix:'Check LED polarity: Short Leg (− / Flat Edge) MUST face ESP32, Long Leg (+) to Relay IN!' }
+    ];
+
+    const auditGrid = document.getElementById('auditGrid');
+    function renderAudit() {
+      auditGrid.innerHTML = safetyGates.map(g => {
+        const chk = !!state[g.id];
+        return `
+          <label class="gate-card ${g.isNew ? 'gate-new' : ''} ${chk ? 'passed' : ''}" id="card-${g.id}">
+            <input type="checkbox" class="g-chk" data-id="${g.id}" ${chk ? 'checked' : ''} style="margin-top:3px" />
+            <div>
+              <div class="gate-title">${g.t}</div>
+              <div class="gate-dial mono">${g.d}</div>
+              <div class="gate-desc">${g.p}</div>
+              <div class="gate-pass">✓ ${g.pass}</div>
+              <div class="gate-fix">If fail: ${g.fix}</div>
+            </div>
+          </label>
+        `;
+      }).join('');
+      updateAuditUI();
+      document.querySelectorAll('.g-chk').forEach(node => {
+        node.addEventListener('change', () => {
+          state[node.dataset.id] = node.checked; saveState(state);
+          document.getElementById('card-' + node.dataset.id).classList.toggle('passed', node.checked);
+          updateAuditUI();
+        });
+      });
+    }
+    function updateAuditUI() {
+      const done = safetyGates.filter(g => state[g.id]).length;
+      document.getElementById('auditFill').style.width = Math.round((done / safetyGates.length) * 100) + '%';
+      const b = document.getElementById('auditBadge');
+      const banner = document.getElementById('allClearBanner');
+      if (done === safetyGates.length) {
+        b.textContent = '10 / 10 Passed — SAFE!'; b.className = 'badge b-ok'; banner.classList.add('show');
+      } else {
+        b.textContent = `${done} / ${safetyGates.length} Gates Passed`; b.className = 'badge b-5v'; banner.classList.remove('show');
+      }
+    }
+
+    document.getElementById('resetAllBtn').addEventListener('click', () => {
+      for (const k of Object.keys(state)) delete state[k];
+      saveState(state); renderWires(); renderAudit();
+    });
+
+    renderWires();
+    renderAudit();
+    renderSim();
+  </script>
+</body>
+</html>
