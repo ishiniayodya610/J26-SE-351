@@ -1,50 +1,86 @@
 /**
- * AquaGuard - Autonomous Edge TinyML IoT Controller & Gatekeeper
- * Master Firmware Sketch with Dynamic Wi-Fi Captive Portal & QR Provisioning
- * 
- * Hardware Target: ESP32-S3 DevKitC-1 (N16R8) / ESP32 DevKit V1
- * TinyML Model: AquaGuard-TinyML-Gatekeeper (INT8 quantized C++ neural runtime)
- * 
- * Consumer Onboarding Flow:
- *  1. [FIRST BOOT / RESET]: No home Wi-Fi configured in NVS flash.
- *     - Launches SoftAP "AquaGuard-Setup-XXXX" with an embedded DNS captive portal.
- *     - User connects phone to this Wi-Fi; a setup page pops up at 192.168.4.1.
- *     - User selects their home Wi-Fi and enters the password. Credentials saved to NVS.
- *  2. [NORMAL BOOT]: Connects to home Wi-Fi.
- *     - If unassigned to a tank: Displays a Registration QR Code (on screen & Serial)
- *       containing its unique hardware UID (e.g. "AG-ESP32-A1B2C3").
- *     - User points their AquaGuard Mobile App camera at the screen to register!
- *  3. [RUNTIME]: Operates 100% autonomously offline or synchronized with Cloud VPS:
- *     - 1-Second temporal rate-of-change calculation: [ΔT, ΔpH, ΔTDS].
- *     - On-device TinyML inference (<1ms) for sensor fault lockout & safe data imputation.
- *     - Actuator divergence & thermal runaway protection.
- *     - Closed-loop heating & buffer dosing.
- *     - Pushes live telemetry to VPS and ingests downlink target setpoints into NVS.
+ * AquaGuard AI — Autonomous Edge TinyML IoT Controller & Gatekeeper
+ * Target Hardware: NodeMCU ESP32 30-Pin USB-C (MD0935 / ESP-WROOM-32 / CP2102)
+ *
+ * Bench-verified rules enforced in this firmware:
+ *   1. Glitch-free Active-LOW relay boot (digitalWrite HIGH before pinMode OUTPUT).
+ *   2. pH 1:2 voltage divider math on GPIO 34 using factory-calibrated analogReadMilliVolts().
+ *   3. Sequential TDS power-gated sampling (GPIO 25) to prevent water ground-loop drift.
+ *   4. DS18B20 fault check (-127°C / 85°C) with fail-safe heater lockout.
+ *   5. 3-point piecewise 2-slope pH calibration (6.86 / 4.01 / 9.18) + ATC in NVS.
+ *   6. 1-point TDS calibration (k_tds) with temperature compensation in NVS.
+ *   7. Non-blocking 3-button state machine (BTN1 D33, BTN2 D32, BTN3 D19) + 3-page OLED.
+ *   8. On-device INT8 TinyML Gatekeeper (delta_temp, delta_ph, delta_tds @ 1 Hz).
+ *   9. Safe USB-only DRY_RUN_TEST_MODE and ENABLE_WIFI flag for phased bring-up.
  */
 
 #include "config.h"
-#include <WiFi.h>
-#include <WebServer.h>
-#include <DNSServer.h>
-#include <HTTPClient.h>
 #include <Preferences.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
+#include <math.h>
+#include <string.h>
+
+#if ENABLE_TINYML
 #include <AquaGuard-TinyML-Gatekeeper_inferencing.h>
+#endif
 
 #if USE_OLED_DISPLAY
 #include <Wire.h>
 #include <Adafruit_GFX.h>
+#if USE_SH1106_OLED
+#include <Adafruit_SH110X.h>
+Adafruit_SH1106G display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+#define OLED_WHITE SH110X_WHITE
+#define OLED_BLACK SH110X_BLACK
+#else
 #include <Adafruit_SSD1306.h>
-
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+#define OLED_WHITE SSD1306_WHITE
+#define OLED_BLACK SSD1306_BLACK
+#endif
 bool display_active = false;
 #endif
 
+#if ENABLE_WIFI
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <HTTPClient.h>
+WebServer server(80);
+DNSServer dnsServer;
+const byte DNS_PORT = 53;
+#endif
+
 // ==============================================================================
-// 💾 NVS RUNTIME STORAGE & SYSTEM STATE
+// SYSTEM MODES & DATA STRUCTURES
 // ==============================================================================
-Preferences prefs;
+enum SystemMode {
+    MODE_NORMAL = 0,
+    MODE_FAULT,
+    MODE_SELF_CHECK,
+    MODE_CALIBRATION,
+    MODE_MAINTENANCE,
+    MODE_ESTOP,
+    MODE_WIFI_PROVISION
+};
+
+enum CalTarget {
+    CAL_PH_686 = 0,
+    CAL_PH_401,
+    CAL_PH_918,
+    CAL_TDS_REF,
+    CAL_FACTORY_RESET,
+    CAL_COUNT
+};
+
+struct CalibrationData {
+    float ph_v686;
+    float ph_v401;
+    float ph_v918;
+    float tds_k;
+    bool  saved_in_nvs;
+};
 
 struct RuntimeConfig {
     float target_temp_c;
@@ -55,521 +91,369 @@ struct RuntimeConfig {
     char  server_url[128];
     char  device_uid[32];
     char  tank_id[64];
-    bool  is_provisioned;
 };
 
-RuntimeConfig sysConfig = {
-    .target_temp_c   = DEFAULT_TARGET_TEMP_C,
-    .target_ph       = DEFAULT_TARGET_PH,
-    .target_tds_ppm  = DEFAULT_TARGET_TDS_PPM,
-    .wifi_ssid       = "",
-    .wifi_pass       = "",
-    .server_url      = DEFAULT_SERVER_URL,
-    .device_uid      = "",
-    .tank_id         = "",
-    .is_provisioned  = false
+struct SensorReading {
+    float temp_c;
+    float ph_voltage;     // Reconstructed true MD0415 Po voltage (2x divider)
+    float ph_pin_mv;      // Raw calibrated mV at GPIO 34
+    float ph;
+    float tds_voltage;    // Direct voltage at GPIO 35
+    float tds_pin_mv;     // Raw calibrated mV at GPIO 35
+    float tds_ppm;
+    bool  temp_valid;
+    bool  ph_valid;
+    bool  tds_valid;
 };
-
-// Captive Portal Objects
-WebServer server(80);
-DNSServer dnsServer;
-const byte DNS_PORT = 53;
-bool in_provisioning_mode = false;
-
-// ==============================================================================
-// 🧠 SENSOR DRIVERS & STATE BUFFERS
-// ==============================================================================
-OneWire oneWire(PIN_ONE_WIRE);
-DallasTemperature tempSensors(&oneWire);
-
-// 1-Second sliding window temporal anchors
-float prev_temp = DEFAULT_TARGET_TEMP_C;
-float prev_ph   = DEFAULT_TARGET_PH;
-float prev_tds  = (float)DEFAULT_TARGET_TDS_PPM;
-bool  first_reading = true;
-
-// Actuator runtime state tracking
-bool heater_active = false;
-bool pump_active   = false;
-bool heater_lockout = false;
-bool pump_lockout   = false;
-bool thermal_runaway_active = false;
-
-// pH chemical dosing rate-limiter
-unsigned long last_dose_timestamp_ms = 0;
-
-// Evaluator bench simulation variables (used when USE_PHYSICAL_SENSORS == false)
-float sim_temp = DEFAULT_TARGET_TEMP_C;
-float sim_ph   = DEFAULT_TARGET_PH;
-float sim_tds  = (float)DEFAULT_TARGET_TDS_PPM;
-
-// ==============================================================================
-// 🖥️ HARDWARE DISPLAY INITIALIZATION & RENDERING SUBSYSTEM
-// ==============================================================================
-
-void initDisplay() {
-#if USE_OLED_DISPLAY
-    Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
-    if (display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS)) {
-        display_active = true;
-        display.clearDisplay();
-        display.setTextColor(SSD1306_WHITE);
-        display.setTextSize(1);
-        display.setCursor(20, 8);
-        display.println("AQUAGUARD AI");
-        display.setCursor(6, 24);
-        display.println("Autonomous Edge Hub");
-        display.setCursor(16, 40);
-        display.println("Initializing...");
-        display.display();
-        Serial.println("🖥️ [DISPLAY] SSD1306 128x64 OLED active on I2C (SDA=21, SCL=22).");
-        delay(1000);
-    } else {
-        display_active = false;
-        Serial.println("⚠️ [DISPLAY] SSD1306 OLED not found at 0x3C. Continuing with Serial Dashboard.");
-    }
-#else
-    Serial.println("🖥️ [DISPLAY] Physical OLED disabled in config.h. Using Serial Dashboard.");
-#endif
-}
-
-void renderCaptivePortalScreen(const char* ap_ssid, const char* ip) {
-#if USE_OLED_DISPLAY
-    if (display_active) {
-        display.clearDisplay();
-        // Inverted top title banner
-        display.fillRect(0, 0, SCREEN_WIDTH, 11, SSD1306_WHITE);
-        display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
-        display.setTextSize(1);
-        display.setCursor(14, 2);
-        display.print("AQUAGUARD SETUP");
-
-        display.setTextColor(SSD1306_WHITE);
-        display.setCursor(0, 16);
-        display.println("Connect to Wi-Fi:");
-        display.setCursor(4, 26);
-        display.printf("%s\n", ap_ssid);
-
-        display.setCursor(0, 38);
-        display.println("Open Phone Browser:");
-        display.setCursor(4, 48);
-        display.printf("http://%s\n", ip);
-        display.display();
-    }
-#endif
-}
-
-void renderRegistrationScreen(const char* uid, const char* local_ip, const char* vps_url) {
-#if USE_OLED_DISPLAY
-    if (display_active) {
-        display.clearDisplay();
-        // Inverted header banner
-        display.fillRect(0, 0, SCREEN_WIDTH, 11, SSD1306_WHITE);
-        display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
-        display.setTextSize(1);
-        display.setCursor(8, 2);
-        display.print("AQUAGUARD PAIRING");
-
-        display.setTextColor(SSD1306_WHITE);
-        display.setCursor(0, 15);
-        display.println("Scan QR / Enter UID:");
-
-        display.setTextSize(1);
-        display.setCursor(6, 26);
-        display.printf("%s\n", uid);
-
-        display.setCursor(0, 38);
-        display.printf("WiFi: %s\n", WiFi.SSID().c_str());
-        display.setCursor(0, 48);
-        display.printf("IP  : %s\n", local_ip);
-        display.setCursor(0, 56);
-        display.println("Waiting for App... >");
-        display.display();
-    }
-#endif
-}
-
-void renderSerialDashboard(float clean_temp, float clean_ph, float clean_tds,
-                           float delta_temp, float delta_ph, float delta_tds,
-                           const GatekeeperOutput& ml, bool cloud_online) {
-    Serial.println("\n┌────────────────────────────────────────────────────────┐");
-    Serial.printf ("│ 🐟 AQUAGUARD RUNTIME MONITOR  UID: %-20s│\n", sysConfig.device_uid);
-    Serial.println("├────────────────────────────┬───────────────────────────┤");
-    Serial.printf ("│ LIVE READINGS (1s Delta)   │ TARGET WATER PARAMETERS   │\n");
-    Serial.printf ("│  • Temp: %5.2f°C (%+6.3f) │  • Target Temp: %5.2f°C   │\n", clean_temp, delta_temp, sysConfig.target_temp_c);
-    Serial.printf ("│  • pH  :  %5.2f  (%+6.3f) │  • Target pH  :  %5.2f    │\n", clean_ph, delta_ph, sysConfig.target_ph);
-    Serial.printf ("│  • TDS : %5.1fppm (%+6.1f) │  • Target TDS : %4d ppm  │\n", clean_tds, delta_tds, sysConfig.target_tds_ppm);
-    Serial.println("├────────────────────────────┴───────────────────────────┤");
-    Serial.printf ("│ GATEKEEPER : %-42s│\n", 
-                   ml.thermal_runaway ? "🚨 THERMAL RUNAWAY EMERGENCY CUTOFF!" :
-                   (ml.temp_fault ? "⚠️ TEMP PROBE FAULT (Value Imputed)" :
-                   (ml.ph_fault   ? "⚠️ pH PROBE FAULT (Value Imputed)" :
-                   (ml.tds_fault  ? "⚠️ TDS PROBE FAULT (Value Imputed)" : "✅ OPTIMAL (Normal Operating Baseline)"))));
-    Serial.printf ("│ HEATER     : %-15s DOSING PUMP: %-14s│\n",
-                   heater_lockout ? "[LOCKOUT 🔒]" : (heater_active ? "[ACTIVE ON 🔥]" : "[SAFE OFF ⏸️]"),
-                   pump_lockout ? "[LOCKOUT 🔒]" : (pump_active ? "[DOSING 🧪]" : "[IDLE ⏸️]"));
-    Serial.printf ("│ CLOUD LINK : %-15s INFERENCE  : %d ms        │\n",
-                   cloud_online ? "[ONLINE ☁️]" : "[AUTONOMOUS ⚡]",
-                   ml.infer_ms);
-    Serial.println("└────────────────────────────────────────────────────────┘");
-}
-
-void renderLiveDisplayDashboard(float clean_temp, float clean_ph, float clean_tds,
-                                float delta_temp, float delta_ph, float delta_tds,
-                                const GatekeeperOutput& ml, bool cloud_online) {
-#if USE_OLED_DISPLAY
-    if (display_active) {
-        display.clearDisplay();
-        
-        // 1. Header Banner with Live Cloud Connectivity Status
-        display.fillRect(0, 0, SCREEN_WIDTH, 10, SSD1306_WHITE);
-        display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
-        display.setTextSize(1);
-        display.setCursor(2, 1);
-        display.print("AquaGuard");
-        
-        display.setCursor(80, 1);
-        if (cloud_online) {
-            display.print("[ONLINE]");
-        } else {
-            display.print("[EDGE]");
-        }
-        
-        display.setTextColor(SSD1306_WHITE);
-
-        // 2. Real-Time Water Metrics (Live Value vs Target Setpoint)
-        // Temperature Row
-        display.setCursor(0, 13);
-        display.printf("TEMP: %4.1fC", clean_temp);
-        display.setCursor(76, 13);
-        display.printf("(%4.1f)", sysConfig.target_temp_c);
-        
-        // pH Row
-        display.setCursor(0, 23);
-        display.printf("pH  : %4.2f", clean_ph);
-        display.setCursor(76, 23);
-        display.printf("(%4.2f)", sysConfig.target_ph);
-        
-        // TDS Row
-        display.setCursor(0, 33);
-        display.printf("TDS : %3.0fppm", clean_tds);
-        display.setCursor(76, 33);
-        display.printf("(%3d)", sysConfig.target_tds_ppm);
-        
-        // Horizontal separation rule
-        display.drawLine(0, 43, SCREEN_WIDTH - 1, 43, SSD1306_WHITE);
-        
-        // 3. Actuator Relay States
-        display.setCursor(0, 46);
-        display.print("HEAT:");
-        if (heater_lockout) {
-            display.print("LOCK ");
-        } else if (heater_active) {
-            display.print("ON*  ");
-        } else {
-            display.print("OFF  ");
-        }
-
-        display.setCursor(64, 46);
-        display.print("PUMP:");
-        if (pump_lockout) {
-            display.print("LOCK");
-        } else if (pump_active) {
-            display.print("DOSE*");
-        } else {
-            display.print("IDLE");
-        }
-
-        // 4. TinyML Neural Gatekeeper Status Pill
-        display.setCursor(0, 56);
-        if (ml.thermal_runaway) {
-            display.print("ALARM: RUNAWAY!!");
-        } else if (ml.temp_fault) {
-            display.print("WARN: TEMP FAULT");
-        } else if (ml.ph_fault) {
-            display.print("WARN: pH FAULT");
-        } else if (ml.tds_fault) {
-            display.print("WARN: TDS FAULT");
-        } else {
-            display.printf("STATUS: OK (%3.0f%%)", ml.normal_conf * 100.0f);
-        }
-
-        display.display();
-    }
-#endif
-
-    // Format and print live ANSI dashboard box to Serial Monitor
-    renderSerialDashboard(clean_temp, clean_ph, clean_tds, delta_temp, delta_ph, delta_tds, ml, cloud_online);
-}
-
-void clearFaultLockouts() {
-    heater_lockout = false;
-    pump_lockout = false;
-    thermal_runaway_active = false;
-    first_reading = true; // Re-anchor baseline to current stabilized sensor values on the next cycle
-    Serial.println("\n🔓 [LOCKOUT CLEARED] Probes re-anchored. Autonomous closed-loop control resumed!");
-
-#if USE_OLED_DISPLAY
-    if (display_active) {
-        display.clearDisplay();
-        display.fillRect(0, 0, SCREEN_WIDTH, 11, SSD1306_WHITE);
-        display.setTextColor(SSD1306_BLACK, SSD1306_WHITE);
-        display.setTextSize(1);
-        display.setCursor(14, 2);
-        display.print("ALARM ACKNOWLEDGED");
-
-        display.setTextColor(SSD1306_WHITE);
-        display.setCursor(4, 18);
-        display.println("Probes Re-anchored");
-        display.setCursor(4, 32);
-        display.println("Lockout: RESET");
-        display.setCursor(4, 46);
-        display.println("Resuming Control >");
-        display.display();
-        delay(800);
-    }
-#endif
-}
-
-// ==============================================================================
-// 🖨️ ASCII QR CODE & HARDWARE DISPLAY GENERATOR
-// ==============================================================================
-void displayRegistrationQrCode(const char* uid) {
-    renderRegistrationScreen(uid, WiFi.localIP().toString().c_str(), sysConfig.server_url);
-
-    Serial.println("\n╔══════════════════════════════════════════════════════════════╗");
-    Serial.println("║            📷 AQUAGUARD HARDWARE REGISTRATION QR             ║");
-    Serial.println("║    Point your AquaGuard Mobile App Camera at this screen:    ║");
-    Serial.println("╠══════════════════════════════════════════════════════════════╣");
-    Serial.println("║  ██████████████  ██    ██  ██████████████                    ║");
-    Serial.println("║  ██          ██  ██    ██  ██          ██                    ║");
-    Serial.println("║  ██  ██████  ██  ████  ██  ██  ██████  ██                    ║");
-    Serial.println("║  ██  ██████  ██  ████████  ██  ██████  ██                    ║");
-    Serial.println("║  ██  ██████  ██    ██  ██  ██  ██████  ██                    ║");
-    Serial.println("║  ██          ██  ████  ██  ██          ██                    ║");
-    Serial.println("║  ██████████████  ██  ████  ██████████████                    ║");
-    Serial.println("║                  ████████                                    ║");
-    Serial.printf ("║  DEVICE UID: %-46s  ║\n", uid);
-    Serial.printf ("║  CLOUD VPS : %-46s  ║\n", sysConfig.server_url);
-    Serial.println("║  STATUS    : Connected to Home Wi-Fi • Waiting for App Scan  ║");
-    Serial.println("╚══════════════════════════════════════════════════════════════╝\n");
-}
-
-// ==============================================================================
-// 🌐 CAPTIVE PORTAL (SOFTAP WI-FI PROVISIONING)
-// ==============================================================================
-
-const char CAPTIVE_PORTAL_HTML[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AquaGuard Setup</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background-color: #0B0F19; color: #F8FAFC; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
-    .card { background-color: #131B2E; border: 1px solid #1E293B; border-radius: 16px; padding: 28px; width: 100%; max-width: 420px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-    .header { text-align: center; margin-bottom: 24px; }
-    .header h2 { font-size: 24px; color: #00E5FF; margin-bottom: 6px; }
-    .header p { font-size: 13px; color: #94A3B8; }
-    .form-group { margin-bottom: 16px; }
-    label { display: block; font-size: 12px; font-weight: bold; color: #CBD5E1; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
-    input { width: 100%; padding: 12px; background: #0B0F19; border: 1px solid #1E293B; border-radius: 8px; color: #F8FAFC; font-size: 14px; outline: none; }
-    input:focus { border-color: #00E5FF; }
-    .btn { width: 100%; background: #00E5FF; color: #0B0F19; border: none; padding: 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; margin-top: 10px; transition: opacity 0.2s; }
-    .btn:hover { opacity: 0.9; }
-    .footer { text-align: center; margin-top: 18px; font-size: 11px; color: #64748B; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="header">
-      <h2>AquaGuard IoT Hub</h2>
-      <p>Configure Home Wi-Fi Connection</p>
-    </div>
-    <form action="/save" method="POST">
-      <div class="form-group">
-        <label>Home Wi-Fi Network (SSID)</label>
-        <input type="text" name="ssid" placeholder="Enter Wi-Fi name" required>
-      </div>
-      <div class="form-group">
-        <label>Wi-Fi Password</label>
-        <input type="password" name="password" placeholder="Enter Wi-Fi password">
-      </div>
-      <div class="form-group">
-        <label>AquaGuard Cloud VPS URL</label>
-        <input type="text" name="server" value="%SERVER_URL%">
-      </div>
-      <button type="submit" class="btn">Connect & Save</button>
-    </form>
-    <div class="footer">Autonomous Edge TinyML Architecture • J26-SE-351</div>
-  </div>
-</body>
-</html>
-)rawliteral";
-
-void handleRoot() {
-    String html = FPSTR(CAPTIVE_PORTAL_HTML);
-    html.replace("%SERVER_URL%", sysConfig.server_url);
-    server.send(200, "text/html", html);
-}
-
-void handleSave() {
-    if (server.hasArg("ssid")) {
-        String new_ssid = server.arg("ssid");
-        String new_pass = server.arg("password");
-        String new_server = server.arg("server");
-
-        prefs.begin("aquaguard", false);
-        prefs.putString("wifi_ssid", new_ssid);
-        prefs.putString("wifi_pass", new_pass);
-        if (new_server.length() > 5) {
-            prefs.putString("server_url", new_server);
-        }
-        prefs.end();
-
-        String resp = "<!DOCTYPE html><html><body style='background:#0B0F19;color:#00E5FF;text-align:center;padding:50px;font-family:sans-serif;'>";
-        resp += "<h2>Configuration Saved!</h2><p style='color:#F8FAFC;'>Connecting to " + new_ssid + "... Device is restarting.</p></body></html>";
-        server.send(200, "text/html", resp);
-        delay(1500);
-        ESP.restart();
-    }
-}
-
-void startCaptivePortal(const char* ap_ssid) {
-    in_provisioning_mode = true;
-    WiFi.mode(WIFI_AP);
-    WiFi.softAP(ap_ssid);
-    delay(500);
-
-    dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
-
-    server.on("/", handleRoot);
-    server.on("/save", HTTP_POST, handleSave);
-    server.onNotFound([]() {
-        server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString() + "/", true);
-        server.send(302, "text/plain", "");
-    });
-    server.begin();
-
-    // Render Captive Portal instructions onto physical OLED display
-    renderCaptivePortalScreen(ap_ssid, WiFi.softAPIP().toString().c_str());
-
-    Serial.println("\n╔══════════════════════════════════════════════════════════════╗");
-    Serial.println("║           📶 AQUAGUARD WI-FI PROVISIONING PORTAL             ║");
-    Serial.println("╠══════════════════════════════════════════════════════════════╣");
-    Serial.printf ("║  1. Connect your phone to Wi-Fi: %-28s║\n", ap_ssid);
-    Serial.printf ("║  2. Open browser to: http://%-33s║\n", WiFi.softAPIP().toString().c_str());
-    Serial.println("║  3. Enter your Home Wi-Fi credentials to connect.             ║");
-    Serial.println("╚══════════════════════════════════════════════════════════════╝\n");
-}
-
-// ==============================================================================
-// 🧪 SENSOR ACQUISITION ROUTINES
-// ==============================================================================
-
-float readWaterTemperature() {
-#if USE_PHYSICAL_SENSORS
-    tempSensors.requestTemperatures();
-    float tempC = tempSensors.getTempCByIndex(0);
-    if (tempC < -50.0f || tempC > 80.0f) {
-        return prev_temp;
-    }
-    return tempC;
-#else
-    return sim_temp;
-#endif
-}
-
-float readWaterPh() {
-#if USE_PHYSICAL_SENSORS
-    long adc_sum = 0;
-    for (int i = 0; i < 10; i++) {
-        adc_sum += analogRead(PIN_PH_ADC);
-        delayMicroseconds(500);
-    }
-    float pin_voltage = ((float)adc_sum / 10.0f) * (3.3f / 4095.0f);
-    float probe_voltage = pin_voltage * 2.0f; // Scale 2x for voltage divider
-    float ph = 7.0f + ((PH_CALIBRATION_NEUTRAL_V - probe_voltage) * PH_CALIBRATION_SLOPE);
-    return constrain(ph, 0.0f, 14.0f);
-#else
-    return sim_ph;
-#endif
-}
-
-float readWaterTds(float currentTempC) {
-#if USE_PHYSICAL_SENSORS
-    digitalWrite(PIN_TDS_VCC_GATE, HIGH);
-    delay(80);
-
-    long adc_sum = 0;
-    for (int i = 0; i < 10; i++) {
-        adc_sum += analogRead(PIN_TDS_ADC);
-        delayMicroseconds(500);
-    }
-    digitalWrite(PIN_TDS_VCC_GATE, LOW);
-
-    float voltage = ((float)adc_sum / 10.0f) * (3.3f / 4095.0f);
-    float comp_coeff = 1.0f + TDS_TEMP_COEFFICIENT * (currentTempC - 25.0f);
-    float comp_voltage = voltage / max(comp_coeff, 0.1f);
-
-    float tds = (133.42f * pow(comp_voltage, 3) - 255.86f * pow(comp_voltage, 2) + 857.39f * comp_voltage) * 0.5f;
-    return max(tds, 0.0f);
-#else
-    return sim_tds;
-#endif
-}
-
-// ==============================================================================
-// 🧠 TINYML NEURAL GATEKEEPER INFERENCE
-// ==============================================================================
 
 struct GatekeeperOutput {
-    bool temp_fault;
-    bool ph_fault;
-    bool tds_fault;
-    bool thermal_runaway;
+    bool  temp_fault;
+    bool  ph_fault;
+    bool  tds_fault;
+    bool  thermal_runaway;
     const char* classification;
     float confidence;
-    int dsp_ms;
-    int infer_ms;
+    int   dsp_ms;
+    int   infer_ms;
     float normal_conf;
     float temp_conf;
     float ph_conf;
     float tds_conf;
 };
 
-GatekeeperOutput runTinyMLGatekeeper(float delta_temp, float delta_ph, float delta_tds, float current_temp) {
+// Non-blocking button state tracker
+struct ButtonTracker {
+    uint8_t       pin;
+    bool          stable_pressed;
+    bool          last_raw_pressed;
+    unsigned long last_debounce_ms;
+    unsigned long press_start_ms;
+    bool          hold1_fired;
+    bool          hold2_fired;
+};
+
+// ==============================================================================
+// GLOBALS
+// ==============================================================================
+Preferences prefs;
+OneWire oneWire(PIN_DS18B20);
+DallasTemperature tempSensors(&oneWire);
+
+CalibrationData calData = {
+    DEFAULT_PH_V_686,
+    DEFAULT_PH_V_401,
+    DEFAULT_PH_V_918,
+    DEFAULT_TDS_K_FACTOR,
+    false
+};
+
+RuntimeConfig sysConfig = {
+    DEFAULT_TARGET_TEMP_C,
+    DEFAULT_TARGET_PH,
+    DEFAULT_TARGET_TDS_PPM,
+    "",
+    "",
+    DEFAULT_SERVER_URL,
+    DEFAULT_DEVICE_UID,
+    DEFAULT_TANK_ID
+};
+
+SystemMode currentMode = MODE_NORMAL;
+CalTarget  calStep = CAL_PH_686;
+uint8_t    oledPage = 0; // 0: Live, 1: TinyML Health, 2: Pairing/Info
+
+// Sensor & TinyML state
+SensorReading lastRaw = { DEFAULT_TARGET_TEMP_C, 0, 0, DEFAULT_TARGET_PH, 0, 0, 0, false, false, false };
+float prev_temp = DEFAULT_TARGET_TEMP_C;
+float prev_ph   = DEFAULT_TARGET_PH;
+float prev_tds  = (float)DEFAULT_TARGET_TDS_PPM;
+float last_delta_temp = 0.0f;
+float last_delta_ph   = 0.0f;
+float last_delta_tds  = 0.0f;
+bool  first_reading = true;
+bool  simulated_fault = false;
+int   health_score = 100;
+int   active_fault_count = 0;
+
+GatekeeperOutput lastMl = {
+    false, false, false, false, "OPTIMAL", 1.0f, 0, 0, 1.0f, 0.0f, 0.0f, 0.0f
+};
+
+// Actuator state & timers
+bool heater_active = false;
+bool pump_active   = false;
+bool heater_lockout = false;
+bool pump_lockout   = false;
+bool thermal_runaway_active = false;
+unsigned long last_heater_switch_ms = 0;
+unsigned long last_dose_ms = 0;
+unsigned long pump_pulse_end_ms = 0;
+
+// Cycle & self-check timers
+unsigned long last_cycle_ms = 0;
+unsigned long last_oled_ms  = 0;
+unsigned long self_check_start_ms = 0;
+int self_check_last_sec = -1;
+
+// Buttons
+ButtonTracker btnOk   = { PIN_BTN_OK,   false, false, 0, 0, false, false };
+ButtonTracker btnMode = { PIN_BTN_MODE, false, false, 0, 0, false, false };
+ButtonTracker btnStop = { PIN_BTN_STOP, false, false, 0, 0, false, false };
+
+// ==============================================================================
+// SAFE RELAY HELPERS (ACTIVE-LOW: LOW = ON, HIGH = OFF)
+// ==============================================================================
+void setHeaterRelay(bool turnOn) {
+    if (turnOn && (currentMode != MODE_NORMAL || heater_lockout || thermal_runaway_active)) {
+        turnOn = false;
+    }
+    digitalWrite(PIN_RELAY_HEATER, turnOn ? RELAY_ON : RELAY_OFF);
+    if (heater_active != turnOn) {
+        heater_active = turnOn;
+        last_heater_switch_ms = millis();
+    }
+}
+
+void setPumpRelay(bool turnOn) {
+    if (turnOn && (currentMode != MODE_NORMAL || pump_lockout)) {
+        turnOn = false;
+    }
+    digitalWrite(PIN_RELAY_PUMP, turnOn ? RELAY_ON : RELAY_OFF);
+    pump_active = turnOn;
+}
+
+void forceAllRelaysOff() {
+    digitalWrite(PIN_RELAY_HEATER, RELAY_OFF);
+    digitalWrite(PIN_RELAY_PUMP,   RELAY_OFF);
+    heater_active = false;
+    pump_active   = false;
+    pump_pulse_end_ms = 0;
+}
+
+void triggerPumpPulse(unsigned long durationMs, const char* reason) {
+    if (currentMode != MODE_NORMAL || pump_lockout) {
+        Serial.println("[PUMP] Blocked — relays locked in current mode.");
+        return;
+    }
+    Serial.printf("[PUMP] %s (%lu ms pulse, D27 LOW -> Red LED 2 ON)\n", reason, durationMs);
+    setPumpRelay(true);
+    pump_pulse_end_ms = millis() + durationMs;
+}
+
+void updatePumpPulseTimer() {
+    if (pump_active && pump_pulse_end_ms > 0 && (long)(millis() - pump_pulse_end_ms) >= 0) {
+        setPumpRelay(false);
+        pump_pulse_end_ms = 0;
+        Serial.println("[PUMP] Pulse complete (D27 HIGH -> Red LED 2 OFF).");
+    }
+}
+
+// ==============================================================================
+// NVS STORAGE (NAMESPACE: "aquaguard")
+// ==============================================================================
+void loadFromNVS() {
+    prefs.begin("aquaguard", true);
+    calData.ph_v686      = prefs.getFloat("ph_v686", DEFAULT_PH_V_686);
+    calData.ph_v401      = prefs.getFloat("ph_v401", DEFAULT_PH_V_401);
+    calData.ph_v918      = prefs.getFloat("ph_v918", DEFAULT_PH_V_918);
+    calData.tds_k        = prefs.getFloat("tds_k",   DEFAULT_TDS_K_FACTOR);
+    calData.saved_in_nvs = prefs.getBool("cal_saved", false);
+
+    sysConfig.target_temp_c  = prefs.getFloat("target_temp", DEFAULT_TARGET_TEMP_C);
+    sysConfig.target_ph      = prefs.getFloat("target_ph",   DEFAULT_TARGET_PH);
+    sysConfig.target_tds_ppm = prefs.getInt("target_tds",    DEFAULT_TARGET_TDS_PPM);
+    prefs.getString("wifi_ssid",  sysConfig.wifi_ssid,  sizeof(sysConfig.wifi_ssid));
+    prefs.getString("wifi_pass",  sysConfig.wifi_pass,  sizeof(sysConfig.wifi_pass));
+    prefs.getString("server_url", sysConfig.server_url, sizeof(sysConfig.server_url));
+    prefs.getString("tank_id",    sysConfig.tank_id,    sizeof(sysConfig.tank_id));
+    prefs.end();
+
+    if (strlen(sysConfig.server_url) == 0) {
+        strncpy(sysConfig.server_url, DEFAULT_SERVER_URL, sizeof(sysConfig.server_url));
+    }
+}
+
+void saveCalibrationToNVS() {
+    prefs.begin("aquaguard", false);
+    prefs.putFloat("ph_v686", calData.ph_v686);
+    prefs.putFloat("ph_v401", calData.ph_v401);
+    prefs.putFloat("ph_v918", calData.ph_v918);
+    prefs.putFloat("tds_k",   calData.tds_k);
+    prefs.putBool("cal_saved", true);
+    prefs.end();
+    calData.saved_in_nvs = true;
+}
+
+void resetCalibrationInNVS() {
+    prefs.begin("aquaguard", false);
+    prefs.remove("ph_v686");
+    prefs.remove("ph_v401");
+    prefs.remove("ph_v918");
+    prefs.remove("tds_k");
+    prefs.putBool("cal_saved", false);
+    prefs.end();
+
+    calData.ph_v686      = DEFAULT_PH_V_686;
+    calData.ph_v401      = DEFAULT_PH_V_401;
+    calData.ph_v918      = DEFAULT_PH_V_918;
+    calData.tds_k        = DEFAULT_TDS_K_FACTOR;
+    calData.saved_in_nvs = false;
+}
+
+void printCalibrationSummary() {
+    Serial.println("\n--- NVS CALIBRATION (namespace: aquaguard) ---");
+    Serial.printf("  Status : %s\n", calData.saved_in_nvs ? "SAVED" : "DEFAULT");
+    Serial.printf("  v_686  : %.3f V\n", calData.ph_v686);
+    Serial.printf("  v_401  : %.3f V\n", calData.ph_v401);
+    Serial.printf("  v_918  : %.3f V\n", calData.ph_v918);
+    Serial.printf("  k_tds  : %.4f\n",   calData.tds_k);
+    Serial.println("----------------------------------------------");
+}
+
+// ==============================================================================
+// SENSOR MATH: TRIMMED-MEAN ADC, ATC 3-POINT pH, 1-POINT TDS
+// ==============================================================================
+float readPinMilliVoltsTrimmed(uint8_t pin) {
+    uint32_t samples[ADC_SAMPLE_COUNT];
+    for (int i = 0; i < ADC_SAMPLE_COUNT; i++) {
+        samples[i] = analogReadMilliVolts(pin);
+        delayMicroseconds(600);
+    }
+    // Simple insertion sort (fast for 25 samples)
+    for (int i = 1; i < ADC_SAMPLE_COUNT; i++) {
+        uint32_t key = samples[i];
+        int j = i - 1;
+        while (j >= 0 && samples[j] > key) {
+            samples[j + 1] = samples[j];
+            j--;
+        }
+        samples[j + 1] = key;
+    }
+    // Average the middle ~50% (trimmed mean)
+    int trim = ADC_SAMPLE_COUNT / 4;
+    uint32_t sum = 0;
+    int count = 0;
+    for (int i = trim; i < ADC_SAMPLE_COUNT - trim; i++) {
+        sum += samples[i];
+        count++;
+    }
+    return (count > 0) ? ((float)sum / (float)count) : 0.0f;
+}
+
+// Automatic Temperature Compensation for 6.86 / 4.01 / 9.18 buffers
+float getBufferPhAtTemp(float ref25, float tempC) {
+    float t = isnan(tempC) ? 25.0f : constrain(tempC, 15.0f, 40.0f);
+    float dt = t - 25.0f;
+    if (fabsf(ref25 - 6.86f) < 0.05f) {
+        return 6.86f - (0.0025f * dt); // ~6.85 at 28-30°C
+    } else if (fabsf(ref25 - 9.18f) < 0.05f) {
+        return 9.18f - (0.0090f * dt); // ~9.14 at 28-30°C
+    }
+    return 4.01f; // ~4.01 across 25-30°C
+}
+
+float computePhPiecewise(float v_ph, float tempC) {
+    float ph686 = getBufferPhAtTemp(6.86f, tempC);
+    float ph401 = getBufferPhAtTemp(4.01f, tempC);
+    float ph918 = getBufferPhAtTemp(9.18f, tempC);
+
+    float v686 = calData.ph_v686;
+    float v401 = calData.ph_v401;
+    float v918 = calData.ph_v918;
+
+    bool acidIsHigher = (v401 >= v686);
+    bool onAcidSide = acidIsHigher ? (v_ph >= v686) : (v_ph <= v686);
+
+    float ph = ph686;
+    if (onAcidSide) {
+        float denom = v401 - v686;
+        if (fabsf(denom) > 0.02f) {
+            ph = ph686 + ((v_ph - v686) / denom) * (ph401 - ph686);
+        }
+    } else {
+        float denom = v918 - v686;
+        if (fabsf(denom) > 0.02f) {
+            ph = ph686 + ((v_ph - v686) / denom) * (ph918 - ph686);
+        }
+    }
+    return constrain(ph, 0.0f, 14.0f);
+}
+
+float computeTdsPpmRaw(float v_tds, float tempC, float kFactor) {
+    float t = isnan(tempC) ? 25.0f : tempC;
+    float c_comp = 1.0f + TDS_TEMP_COEFFICIENT * (t - 25.0f);
+    if (c_comp < 0.1f) c_comp = 0.1f;
+    float v_comp = v_tds / c_comp;
+    float tds = kFactor * 0.5f * (133.42f * powf(v_comp, 3) - 255.86f * powf(v_comp, 2) + 857.39f * v_comp);
+    return (tds > 0.0f) ? tds : 0.0f;
+}
+
+// Strict sequential read to eliminate water ground-loop drift between pH and TDS
+SensorReading acquireSensorsSequential() {
+    SensorReading r = { 0 };
+
+    // 1. Ensure TDS power is OFF and let water potential settle
+    digitalWrite(PIN_TDS_PWR, LOW);
+    delay(TDS_OFF_SETTLE_MS);
+
+    // 2. Sample DS18B20 Temperature
+    tempSensors.requestTemperatures();
+    float t = tempSensors.getTempCByIndex(0);
+    if (t == DEVICE_DISCONNECTED_C || t == 85.0f || t < -10.0f || t > 60.0f) {
+        r.temp_valid = false;
+        r.temp_c = t;
+    } else {
+        r.temp_valid = true;
+        r.temp_c = t;
+    }
+
+    // 3. Sample pH (1:2 voltage divider -> multiply by 2.0)
+    r.ph_pin_mv  = readPinMilliVoltsTrimmed(PIN_PH_ADC);
+    r.ph_voltage = 2.0f * (r.ph_pin_mv / 1000.0f);
+    r.ph_valid   = (r.ph_pin_mv > 20.0f && r.ph_pin_mv < 3250.0f);
+    r.ph         = computePhPiecewise(r.ph_voltage, r.temp_valid ? r.temp_c : 25.0f);
+
+    // 4. Power ON MD0838 TDS board and wait to stabilize
+    digitalWrite(PIN_TDS_PWR, HIGH);
+    delay(TDS_ON_STABILIZE_MS);
+
+    // 5. Sample TDS directly (0-2.3V)
+    r.tds_pin_mv  = readPinMilliVoltsTrimmed(PIN_TDS_ADC);
+    r.tds_voltage = r.tds_pin_mv / 1000.0f;
+    r.tds_valid   = (r.tds_pin_mv < 3250.0f);
+    r.tds_ppm     = computeTdsPpmRaw(r.tds_voltage, r.temp_valid ? r.temp_c : 25.0f, calData.tds_k);
+
+    // 6. Immediately power OFF TDS board
+    digitalWrite(PIN_TDS_PWR, LOW);
+
+    if (simulated_fault) {
+        r.ph_valid = false;
+    }
+    return r;
+}
+
+// ==============================================================================
+// TINYML GATEKEEPER INFERENCE (INT8, 3 DELTA FEATURES)
+// ==============================================================================
+GatekeeperOutput runTinyMLGatekeeper(float dTemp, float dPh, float dTds, float currentTemp, bool tempValid) {
     GatekeeperOutput out = {
-        .temp_fault = false,
-        .ph_fault = false,
-        .tds_fault = false,
-        .thermal_runaway = false,
-        .classification = "OPTIMAL",
-        .confidence = 0.98f,
-        .dsp_ms = 0,
-        .infer_ms = 1,
-        .normal_conf = 0.98f,
-        .temp_conf = 0.0f,
-        .ph_conf = 0.0f,
-        .tds_conf = 0.0f
+        false, false, false, false, "OPTIMAL", 1.0f, 0, 0, 1.0f, 0.0f, 0.0f, 0.0f
     };
 
-    float features[3] = { delta_temp, delta_ph, delta_tds };
+#if ENABLE_TINYML
+    float features[3] = { dTemp, dPh, dTds };
     signal_t signal;
-    numpy::signal_from_buffer(features, sizeof(features) / sizeof(features[0]), &signal);
+    numpy::signal_from_buffer(features, 3, &signal);
 
     ei_impulse_result_t ei_result = { 0 };
     EI_IMPULSE_ERROR res = run_classifier(&signal, &ei_result, false);
 
     if (res == EI_IMPULSE_OK) {
-        out.dsp_ms = ei_result.timing.dsp;
+        out.dsp_ms   = ei_result.timing.dsp;
         out.infer_ms = ei_result.timing.classification;
-
         for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
             const char* label = ei_result.classification[i].label;
             float val = ei_result.classification[i].value;
-
             if (strcmp(label, "normal") == 0) {
                 out.normal_conf = val;
             } else if (strcmp(label, "temp_fault") == 0) {
@@ -584,332 +468,690 @@ GatekeeperOutput runTinyMLGatekeeper(float delta_temp, float delta_ph, float del
             }
         }
     }
+#endif
 
-    if (current_temp >= THERMAL_RUNAWAY_MAX_TEMP || (!heater_active && delta_temp >= THERMAL_RUNAWAY_SLOPE)) {
+    if (tempValid && (currentTemp >= THERMAL_RUNAWAY_MAX_TEMP || (!heater_active && dTemp >= THERMAL_RUNAWAY_SLOPE))) {
         out.thermal_runaway = true;
         out.classification = "THERMAL_RUNAWAY";
     }
-
     return out;
 }
 
 // ==============================================================================
-// ⚙️ AUTONOMOUS CLOSED-LOOP ACTUATOR CONTROLLER
+// OLED DISPLAY (DM0056 128x64 @ 0x3C)
 // ==============================================================================
-
-void executeAutonomousActuation(float clean_temp, float clean_ph, const GatekeeperOutput& ml) {
-    if (ml.thermal_runaway) {
-        heater_lockout = true;
-        digitalWrite(PIN_RELAY_HEATER, RELAY_SAFE_OFF);
-        heater_active = false;
-        thermal_runaway_active = true;
-        Serial.println("🚨 [CRITICAL ALERT] Thermal Runaway! Welded relay contacts. Heater FORCED OFF!");
-        return;
+void initDisplay() {
+#if USE_OLED_DISPLAY
+    Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
+    Wire.setClock(100000); // Reliable 100 kHz for breadboard jumper wires
+    delay(80);
+#if USE_SH1106_OLED
+    bool ok = display.begin(OLED_I2C_ADDR, true);
+#else
+    bool ok = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR, true, false);
+    if (ok) {
+        display.ssd1306_command(SSD1306_SETSTARTLINE | 0x00);
+        display.ssd1306_command(SSD1306_MEMORYMODE);
+        display.ssd1306_command(0x00);
+        display.ssd1306_command(SSD1306_DISPLAYALLON_RESUME);
+        display.ssd1306_command(SSD1306_NORMALDISPLAY);
+        display.ssd1306_command(SSD1306_DISPLAYON);
     }
-
-    if (ml.temp_fault) {
-        heater_lockout = true;
-        digitalWrite(PIN_RELAY_HEATER, RELAY_SAFE_OFF);
-        heater_active = false;
+#endif
+    if (ok) {
+        display_active = true;
+        display.clearDisplay();
+        display.display();
+        delay(30);
+        display.clearDisplay();
+        display.setTextColor(OLED_WHITE);
+        display.setTextSize(1);
+        display.setCursor(22, 10);
+        display.println("AQUAGUARD AI");
+        display.setCursor(16, 26);
+        display.println("ESP32 MD0935 Hub");
+        display.setCursor(14, 42);
+#if DRY_RUN_TEST_MODE
+        display.println("DRY-RUN BENCH MODE");
+#else
+        display.println("Initializing...");
+#endif
+        display.display();
+        Serial.printf("[OLED] DM0056 %s 128x64 active at 0x%02X (100 kHz, SDA=21, SCL=22).\n",
+                      USE_SH1106_OLED ? "SH1106" : "SSD1306", OLED_I2C_ADDR);
+        delay(800);
     } else {
-        heater_lockout = false;
-        if (clean_temp < (sysConfig.target_temp_c - 0.30f)) {
-            digitalWrite(PIN_RELAY_HEATER, RELAY_ACTIVE_ON);
-            heater_active = true;
-        } else if (clean_temp > (sysConfig.target_temp_c + 0.30f)) {
-            digitalWrite(PIN_RELAY_HEATER, RELAY_SAFE_OFF);
-            heater_active = false;
+        display_active = false;
+        Serial.println("[OLED] WARN: Not detected at 0x3C. Continuing on Serial Monitor.");
+    }
+#endif
+}
+
+const char* calStepName(CalTarget step) {
+    switch (step) {
+        case CAL_PH_686:        return "pH 6.86 Neutral";
+        case CAL_PH_401:        return "pH 4.01 Acidic";
+        case CAL_PH_918:        return "pH 9.18 Alkaline";
+        case CAL_TDS_REF:       return "TDS 342 ppm Ref";
+        case CAL_FACTORY_RESET: return "Factory Reset";
+        default:                return "Unknown";
+    }
+}
+
+void drawOledHeader(const char* leftTitle) {
+    display.fillRect(0, 0, SCREEN_WIDTH, 11, OLED_WHITE);
+    display.setTextColor(OLED_BLACK, OLED_WHITE);
+    display.setTextSize(1);
+    display.setCursor(2, 2);
+    display.print(leftTitle);
+
+    display.setCursor(78, 2);
+    display.printf("H:%c P:%c", heater_active ? '1' : '0', pump_active ? '1' : '0');
+    display.setTextColor(OLED_WHITE);
+}
+
+void renderOLED() {
+#if USE_OLED_DISPLAY
+    if (!display_active) return;
+
+    display.clearDisplay();
+    display.setTextSize(1);
+
+    if (currentMode == MODE_FAULT) {
+        drawOledHeader("SENSOR FAULT!");
+        display.setCursor(0, 16);
+        if (simulated_fault)       display.println("Fault: Simulated");
+        else if (!lastRaw.temp_valid) display.println("DS18B20 Err/Unplug");
+        else if (!lastRaw.ph_valid)   display.println("pH Probe Out/Dry");
+        else                          display.println("TinyML Fault Alert");
+        display.setCursor(0, 28);
+        display.println("Relays: LOCKED OFF");
+        display.setCursor(0, 40);
+        display.println("Fix probe, then:");
+        display.setCursor(0, 54);
+        display.println("BTN1: 15s Self-Check");
+    } else if (currentMode == MODE_SELF_CHECK) {
+        int elapsed = (int)((millis() - self_check_start_ms) / 1000UL);
+        int left = max(0, FAULT_SELF_CHECK_SEC - elapsed);
+        drawOledHeader("SELF-CHECK");
+        display.setCursor(0, 18);
+        display.printf("Verifying... %2ds left\n", left);
+        display.setCursor(0, 30);
+        if (lastRaw.temp_valid) display.printf("T:%4.1fC  pH:%4.2f\n", lastRaw.temp_c, lastRaw.ph);
+        else                    display.printf("T:ERR    pH:%4.2f\n", lastRaw.ph);
+        display.setCursor(0, 42);
+        display.printf("TDS:%4.0f ppm\n", lastRaw.tds_ppm);
+        display.setCursor(0, 54);
+        display.println("RELAYS LOCKED OFF");
+    } else if (currentMode == MODE_CALIBRATION) {
+        drawOledHeader("CAL MODE");
+        display.setCursor(0, 15);
+        display.println(calStepName(calStep));
+        display.setCursor(0, 28);
+        if (calStep == CAL_TDS_REF) {
+            display.printf("V_TDS: %.3f V\n", lastRaw.tds_voltage);
+            display.printf("TDS  : %.0f ppm\n", lastRaw.tds_ppm);
+        } else if (calStep == CAL_FACTORY_RESET) {
+            display.println("Press BTN1 to wipe");
+            display.println("saved NVS cal data.");
+        } else {
+            display.printf("V_pH : %.3f V\n", lastRaw.ph_voltage);
+            display.printf("Temp : %.1f C\n", lastRaw.temp_valid ? lastRaw.temp_c : 25.0f);
+        }
+        display.setCursor(0, 54);
+        display.println("1:Save 2:Next 3:Exit");
+    } else if (currentMode == MODE_MAINTENANCE) {
+        drawOledHeader("MAINTENANCE");
+        display.setCursor(0, 18);
+        display.println("Water Change Safe");
+        display.setCursor(0, 30);
+        display.println("Heater: OFF (HIGH)");
+        display.setCursor(0, 42);
+        display.println("Pump  : OFF (HIGH)");
+        display.setCursor(0, 54);
+        display.println("Hold BTN2 3s: Resume");
+    } else if (currentMode == MODE_ESTOP) {
+        drawOledHeader("E-STOP!!");
+        display.setCursor(0, 18);
+        display.println("ALL RELAYS FORCED");
+        display.setCursor(0, 30);
+        display.println("OFF IMMEDIATELY!");
+        display.setCursor(0, 54);
+        display.println("BTN1: Clear & Resume");
+    } else if (currentMode == MODE_WIFI_PROVISION) {
+        drawOledHeader("WI-FI SETUP");
+        display.setCursor(0, 18);
+#if ENABLE_WIFI
+        display.println("AP: AquaGuard-Setup");
+        display.setCursor(0, 30);
+        display.println("Open: 192.168.4.1");
+#else
+        display.println("Wi-Fi disabled in");
+        display.setCursor(0, 30);
+        display.println("config.h (bench mode)");
+#endif
+        display.setCursor(0, 54);
+        display.println("BTN3: Exit");
+    } else {
+        // MODE_NORMAL — 3 pages
+        if (oledPage == 0) {
+            drawOledHeader(DRY_RUN_TEST_MODE ? "DRY-RUN" : "LIVE");
+            display.setCursor(0, 15);
+            display.printf("pH  : %5.2f  (%4.2fV)\n", lastRaw.ph, lastRaw.ph_voltage);
+            display.setCursor(0, 26);
+            if (lastRaw.temp_valid) display.printf("Temp: %5.1f C\n", lastRaw.temp_c);
+            else                    display.println("Temp: ERR (-127/85)");
+            display.setCursor(0, 37);
+            display.printf("TDS : %5.0f ppm\n", lastRaw.tds_ppm);
+            display.drawLine(0, 48, SCREEN_WIDTH - 1, 48, OLED_WHITE);
+            display.setCursor(0, 52);
+            display.printf("AI:%-7s  P1/3", lastMl.classification);
+        } else if (oledPage == 1) {
+            drawOledHeader("HEALTH");
+            display.setCursor(0, 15);
+            display.printf("Score : %3d / 100\n", health_score);
+            display.setCursor(0, 26);
+            display.printf("Faults: %d Active\n", active_fault_count);
+            display.setCursor(0, 37);
+            display.printf("TinyML: %d ms (%2.0f%%)\n", lastMl.infer_ms, lastMl.normal_conf * 100.0f);
+            display.setCursor(0, 52);
+            display.printf("Cal:%-7s P2/3", calData.saved_in_nvs ? "SAVED" : "DEFAULT");
+        } else {
+            drawOledHeader("DEVICE");
+            display.setCursor(0, 16);
+#if ENABLE_WIFI
+            display.printf("WiFi: %s\n", WiFi.status() == WL_CONNECTED ? "OK" : "OFFLINE");
+            display.setCursor(0, 28);
+            display.printf("IP: %s\n", WiFi.localIP().toString().c_str());
+#else
+            display.println("WiFi: OFF (BENCH)");
+            display.setCursor(0, 28);
+            display.println("Mode: USB Dry-Run");
+#endif
+            display.setCursor(0, 40);
+            display.printf("ID:%s\n", sysConfig.device_uid);
+            display.setCursor(0, 52);
+            display.println("BTN2:Next     P3/3");
         }
     }
 
-    if (ml.ph_fault) {
+    display.display();
+#endif
+}
+
+// ==============================================================================
+// MODE TRANSITIONS & CALIBRATION SAVE
+// ==============================================================================
+void enterMode(SystemMode nextMode, const char* reason) {
+    currentMode = nextMode;
+    if (nextMode != MODE_NORMAL) {
+        forceAllRelaysOff();
+    }
+    first_reading = true; // Re-anchor deltas whenever returning to NORMAL
+    Serial.printf("[MODE] -> %s (%s)\n",
+                  nextMode == MODE_NORMAL ? "NORMAL" :
+                  nextMode == MODE_FAULT ? "FAULT" :
+                  nextMode == MODE_SELF_CHECK ? "SELF_CHECK" :
+                  nextMode == MODE_CALIBRATION ? "CALIBRATION" :
+                  nextMode == MODE_MAINTENANCE ? "MAINTENANCE" :
+                  nextMode == MODE_ESTOP ? "E-STOP" : "WIFI_PROVISION",
+                  reason);
+    renderOLED();
+}
+
+void saveCurrentCalibrationStep() {
+    SensorReading s = acquireSensorsSequential();
+    lastRaw = s;
+    switch (calStep) {
+        case CAL_PH_686:
+            calData.ph_v686 = s.ph_voltage;
+            saveCalibrationToNVS();
+            Serial.printf("[CAL] Saved pH 6.86 = %.3f V\n", calData.ph_v686);
+            break;
+        case CAL_PH_401:
+            calData.ph_v401 = s.ph_voltage;
+            saveCalibrationToNVS();
+            Serial.printf("[CAL] Saved pH 4.01 = %.3f V\n", calData.ph_v401);
+            break;
+        case CAL_PH_918:
+            calData.ph_v918 = s.ph_voltage;
+            saveCalibrationToNVS();
+            Serial.printf("[CAL] Saved pH 9.18 = %.3f V\n", calData.ph_v918);
+            break;
+        case CAL_TDS_REF: {
+            float rawPpm = computeTdsPpmRaw(s.tds_voltage, s.temp_valid ? s.temp_c : 25.0f, 1.0f);
+            if (rawPpm > 10.0f) {
+                calData.tds_k = DEFAULT_TDS_REF_PPM / rawPpm;
+                saveCalibrationToNVS();
+                Serial.printf("[CAL] Saved TDS k_factor = %.4f (ref %.0f ppm)\n", calData.tds_k, DEFAULT_TDS_REF_PPM);
+            } else {
+                Serial.println("[CAL] ERROR: TDS reading too low to calibrate! Dip probe in reference solution.");
+            }
+            break;
+        }
+        case CAL_FACTORY_RESET:
+            resetCalibrationInNVS();
+            Serial.println("[CAL] Factory reset done — NVS calibration wiped.");
+            break;
+        default:
+            break;
+    }
+    calStep = (CalTarget)((calStep + 1) % CAL_COUNT);
+    renderOLED();
+}
+
+// ==============================================================================
+// NON-BLOCKING 3-BUTTON HANDLER
+// ==============================================================================
+void onBtnOkShort() {
+    Serial.println("[BTN 1 / D33] Short Click");
+    if (currentMode == MODE_FAULT) {
+        self_check_start_ms = millis();
+        self_check_last_sec = -1;
+        simulated_fault = false;
+        enterMode(MODE_SELF_CHECK, "BTN1 started 15s live sensor self-check");
+    } else if (currentMode == MODE_CALIBRATION) {
+        saveCurrentCalibrationStep();
+    } else if (currentMode == MODE_ESTOP) {
+        heater_lockout = false;
+        pump_lockout = false;
+        thermal_runaway_active = false;
+        enterMode(MODE_NORMAL, "E-Stop cleared by BTN1");
+    }
+}
+
+void onBtnOkHold3s() {
+    Serial.println("[BTN 1 / D33] Hold 3s -> Calibration Mode");
+    calStep = CAL_PH_686;
+    enterMode(MODE_CALIBRATION, "Entered calibration (relays locked OFF)");
+}
+
+void onBtnModeShort() {
+    Serial.println("[BTN 2 / D32] Short Click");
+    if (currentMode == MODE_CALIBRATION) {
+        calStep = (CalTarget)((calStep + 1) % CAL_COUNT);
+        Serial.printf("[CAL] Target -> %s\n", calStepName(calStep));
+        renderOLED();
+    } else if (currentMode == MODE_NORMAL) {
+        oledPage = (oledPage + 1) % 3;
+        Serial.printf("[OLED] Page -> %d/3\n", oledPage + 1);
+        renderOLED();
+    }
+}
+
+void onBtnModeHold3s() {
+    if (currentMode == MODE_MAINTENANCE) {
+        Serial.println("[BTN 2 / D32] Hold 3s -> Exit Maintenance");
+        enterMode(MODE_NORMAL, "Resumed from maintenance");
+    } else if (currentMode == MODE_NORMAL || currentMode == MODE_FAULT) {
+        Serial.println("[BTN 2 / D32] Hold 3s -> Maintenance Mode");
+        enterMode(MODE_MAINTENANCE, "Water-change safe mode");
+    }
+}
+
+void onBtnModeHold8s() {
+    Serial.println("[BTN 2 / D32] Hold 8s -> Wi-Fi Reset");
+#if ENABLE_WIFI
+    prefs.begin("aquaguard", false);
+    prefs.remove("wifi_ssid");
+    prefs.remove("wifi_pass");
+    prefs.end();
+    Serial.println("[WIFI] Credentials wiped. Restarting into AP setup...");
+    delay(400);
+    ESP.restart();
+#else
+    enterMode(MODE_WIFI_PROVISION, "Wi-Fi is disabled in config.h for bench testing");
+#endif
+}
+
+void onBtnStopShort() {
+    Serial.println("[BTN 3 / D19] Short Click");
+    if (currentMode == MODE_CALIBRATION || currentMode == MODE_WIFI_PROVISION) {
+        enterMode(MODE_NORMAL, "Exited safely via BTN3");
+    } else if (currentMode == MODE_NORMAL) {
+        triggerPumpPulse(DOSE_PULSE_DURATION_MS, "Manual 0.4s prime pulse (BTN3)");
+    }
+}
+
+void onBtnStopHold2s() {
+    Serial.println("[BTN 3 / D19] Hold 2s -> EMERGENCY STOP!");
+    enterMode(MODE_ESTOP, "Emergency Stop triggered");
+}
+
+void pollButton(ButtonTracker& b,
+                void (*onShort)(),
+                void (*onHold1)(), unsigned long hold1Ms,
+                void (*onHold2)(), unsigned long hold2Ms) {
+    bool rawPressed = (digitalRead(b.pin) == LOW);
+    unsigned long now = millis();
+
+    if (rawPressed != b.last_raw_pressed) {
+        b.last_debounce_ms = now;
+        b.last_raw_pressed = rawPressed;
+    }
+
+    if ((now - b.last_debounce_ms) >= BTN_DEBOUNCE_MS) {
+        if (rawPressed != b.stable_pressed) {
+            b.stable_pressed = rawPressed;
+            if (b.stable_pressed) {
+                b.press_start_ms = now;
+                b.hold1_fired = false;
+                b.hold2_fired = false;
+            } else {
+                // Released: trigger short click only if no long-hold fired
+                if (!b.hold1_fired && !b.hold2_fired && onShort) {
+                    onShort();
+                }
+            }
+        } else if (b.stable_pressed) {
+            unsigned long held = now - b.press_start_ms;
+            if (onHold2 && hold2Ms > 0 && !b.hold2_fired && held >= hold2Ms) {
+                b.hold2_fired = true;
+                onHold2();
+            } else if (onHold1 && hold1Ms > 0 && !b.hold1_fired && held >= hold1Ms) {
+                b.hold1_fired = true;
+                onHold1();
+            }
+        }
+    }
+}
+
+void pollAllButtons() {
+    pollButton(btnOk,   onBtnOkShort,   onBtnOkHold3s,   BTN_OK_CAL_HOLD_MS,     nullptr,         0);
+    pollButton(btnMode, onBtnModeShort, onBtnModeHold3s, BTN_MODE_MAINT_HOLD_MS, onBtnModeHold8s, BTN_MODE_WIFI_HOLD_MS);
+    pollButton(btnStop, onBtnStopShort, onBtnStopHold2s, BTN_STOP_ESTOP_HOLD_MS, nullptr,         0);
+}
+
+// ==============================================================================
+// DRY-RUN SERIAL BENCH TEST MENU (115200 BAUD)
+// ==============================================================================
+void printBenchMenu() {
+    Serial.println("\n================ AQUAGUARD BENCH MENU (115200) ================");
+    Serial.println("  s : Read sensors NOW (DS18B20, pH mV/V/pH, TDS mV/V/ppm)");
+    Serial.println("  t : Run TinyML Gatekeeper inference test (current deltas)");
+    Serial.println("  h : Toggle Heater Relay + Red LED 1 (GPIO 26, Active-LOW)");
+    Serial.println("  p : Pulse Pump Relay + Red LED 2 (GPIO 27, 400 ms)");
+    Serial.println("  o : Force ALL relays OFF (GPIO 26 & 27 HIGH)");
+    Serial.println("  f : Simulate Sensor Fault (test lockout + BTN1 15s check)");
+    Serial.println("  c : Clear Fault / E-Stop -> Normal Mode");
+    Serial.println("  n : Cycle OLED page (1/3 -> 2/3 -> 3/3)");
+    Serial.println("  k : Show NVS calibration values");
+    Serial.println("  ? : Show this menu");
+    Serial.println("===============================================================");
+}
+
+void printSensorReport(const SensorReading& s) {
+    Serial.printf("[SENSORS] T=%s", s.temp_valid ? "" : "ERR/");
+    if (s.temp_valid) Serial.printf("%.2f°C", s.temp_c);
+    else              Serial.printf("%.1f°C (FAULT)", s.temp_c);
+    Serial.printf(" | pH=%.2f (pin %.0fmV, probe %.3fV) | TDS=%.0f ppm (pin %.0fmV, %.3fV)\n",
+                  s.ph, s.ph_pin_mv, s.ph_voltage,
+                  s.tds_ppm, s.tds_pin_mv, s.tds_voltage);
+}
+
+void printTinyMLReport(const GatekeeperOutput& ml, float dT, float dPh, float dTds) {
+    Serial.printf("[TINYML] dT=%+.3f dPh=%+.3f dTDS=%+.1f -> %s | normal=%.2f tempF=%.2f phF=%.2f tdsF=%.2f | %d ms\n",
+                  dT, dPh, dTds, ml.classification,
+                  ml.normal_conf, ml.temp_conf, ml.ph_conf, ml.tds_conf,
+                  ml.infer_ms);
+}
+
+void handleSerialCommands() {
+    while (Serial.available()) {
+        char cmd = (char)Serial.read();
+        if (cmd == '\r' || cmd == '\n' || cmd == ' ') continue;
+
+        if (cmd == 's' || cmd == 'S') {
+            lastRaw = acquireSensorsSequential();
+            printSensorReport(lastRaw);
+            renderOLED();
+        } else if (cmd == 't' || cmd == 'T') {
+            GatekeeperOutput testMl = runTinyMLGatekeeper(last_delta_temp, last_delta_ph, last_delta_tds,
+                                                          lastRaw.temp_c, lastRaw.temp_valid);
+            printTinyMLReport(testMl, last_delta_temp, last_delta_ph, last_delta_tds);
+        } else if (cmd == 'h' || cmd == 'H') {
+            bool nextState = !heater_active;
+            if (currentMode != MODE_NORMAL) {
+                Serial.println("[HEATER] Cannot toggle outside NORMAL mode.");
+            } else {
+                setHeaterRelay(nextState);
+                Serial.printf("[HEATER] D26 -> %s (Red LED 1 %s)\n",
+                              heater_active ? "LOW (ON)" : "HIGH (OFF)",
+                              heater_active ? "ON" : "OFF");
+                renderOLED();
+            }
+        } else if (cmd == 'p' || cmd == 'P') {
+            triggerPumpPulse(DOSE_PULSE_DURATION_MS, "Manual Serial pump test");
+            renderOLED();
+        } else if (cmd == 'o' || cmd == 'O') {
+            forceAllRelaysOff();
+            Serial.println("[RELAYS] ALL FORCED OFF (D26=HIGH, D27=HIGH).");
+            renderOLED();
+        } else if (cmd == 'f' || cmd == 'F') {
+            simulated_fault = true;
+            active_fault_count = 1;
+            health_score = 40;
+            enterMode(MODE_FAULT, "Simulated sensor fault from Serial");
+        } else if (cmd == 'c' || cmd == 'C') {
+            simulated_fault = false;
+            heater_lockout = false;
+            pump_lockout = false;
+            thermal_runaway_active = false;
+            active_fault_count = 0;
+            health_score = 100;
+            enterMode(MODE_NORMAL, "Cleared from Serial");
+        } else if (cmd == 'n' || cmd == 'N') {
+            oledPage = (oledPage + 1) % 3;
+            Serial.printf("[OLED] Page -> %d/3\n", oledPage + 1);
+            renderOLED();
+        } else if (cmd == 'k' || cmd == 'K') {
+            printCalibrationSummary();
+        } else if (cmd == '?') {
+            printBenchMenu();
+        }
+    }
+}
+
+// ==============================================================================
+// CLOSED-LOOP CONTROL (ACTIVE ONLY WHEN DRY_RUN_TEST_MODE == false)
+// ==============================================================================
+void runClosedLoopActuators(float cleanTemp, float cleanPh, const GatekeeperOutput& ml) {
+#if DRY_RUN_TEST_MODE
+    // Never auto-switch relays during USB bench testing
+    (void)cleanTemp;
+    (void)cleanPh;
+    (void)ml;
+    return;
+#else
+    if (ml.thermal_runaway) {
+        heater_lockout = true;
+        thermal_runaway_active = true;
+        setHeaterRelay(false);
+        enterMode(MODE_FAULT, "Thermal runaway emergency cutoff");
+        return;
+    }
+
+    if (ml.temp_fault || !lastRaw.temp_valid) {
+        heater_lockout = true;
+        setHeaterRelay(false);
+    } else {
+        heater_lockout = false;
+        unsigned long now = millis();
+        if ((now - last_heater_switch_ms) >= HEATER_MIN_SWITCH_MS) {
+            if (!heater_active && cleanTemp < (sysConfig.target_temp_c - TEMP_HYSTERESIS_C)) {
+                setHeaterRelay(true);
+            } else if (heater_active && cleanTemp > (sysConfig.target_temp_c + TEMP_HYSTERESIS_C)) {
+                setHeaterRelay(false);
+            }
+        }
+    }
+
+    if (ml.ph_fault || !lastRaw.ph_valid) {
         pump_lockout = true;
-        digitalWrite(PIN_RELAY_PUMP, RELAY_SAFE_OFF);
-        pump_active = false;
+        setPumpRelay(false);
     } else {
         pump_lockout = false;
         unsigned long now = millis();
-        if (clean_ph > (sysConfig.target_ph + 0.25f) && (now - last_dose_timestamp_ms >= MIN_DOSE_INTERVAL_MS)) {
-            Serial.println("🧪 [DOSE] Triggering 500ms precision pH buffer micro-dose...");
-            digitalWrite(PIN_RELAY_PUMP, RELAY_ACTIVE_ON);
-            pump_active = true;
-            delay(DOSE_PULSE_DURATION_MS);
-            digitalWrite(PIN_RELAY_PUMP, RELAY_SAFE_OFF);
-            pump_active = false;
-            last_dose_timestamp_ms = now;
-        } else {
-            digitalWrite(PIN_RELAY_PUMP, RELAY_SAFE_OFF);
-            pump_active = false;
+        if (!pump_active && cleanPh > (sysConfig.target_ph + PH_DOSE_THRESHOLD) &&
+            (now - last_dose_ms) >= MIN_DOSE_INTERVAL_MS) {
+            triggerPumpPulse(DOSE_PULSE_DURATION_MS, "Auto pH buffer micro-dose");
+            last_dose_ms = now;
         }
     }
+#endif
 }
 
 // ==============================================================================
-// 📡 CLOUD TELEMETRY UPLINK & TARGET SYNCHRONIZATION
-// ==============================================================================
-
-bool syncWithCloudGateway(float clean_temp, float clean_ph, float clean_tds,
-                          float raw_temp, float raw_ph, float raw_tds,
-                          float delta_temp, float delta_ph, float delta_tds,
-                          const GatekeeperOutput& ml) {
-    if (WiFi.status() != WL_CONNECTED) return false;
-
-    HTTPClient http;
-    char endpoint[256];
-    snprintf(endpoint, sizeof(endpoint), "%s/api/telemetry/ingest", sysConfig.server_url);
-    http.begin(endpoint);
-    http.addHeader("Content-Type", "application/json");
-    http.setTimeout(3000);
-
-    char json_buffer[1200];
-    const char* sys_status = ml.thermal_runaway ? "WELDED_RUNAWAY" : 
-                            ((ml.temp_fault || ml.ph_fault || ml.tds_fault) ? "DEGRADED_MITIGATED" : "OPTIMAL");
-
-    snprintf(json_buffer, sizeof(json_buffer),
-        "{"
-        "\"device_id\":\"%s\","
-        "\"tank_id\":\"%s\","
-        "\"firmware_version\":\"2.0.0-tinyml\","
-        "\"system_status\":\"%s\","
-        "\"telemetry\":{\"temperature_c\":%.2f,\"ph\":%.2f,\"tds_ppm\":%.1f},"
-        "\"raw_sensors\":{\"temperature_c\":%.2f,\"ph\":%.2f,\"tds_ppm\":%.1f},"
-        "\"deltas\":{\"delta_temp\":%.3f,\"delta_ph\":%.3f,\"delta_tds\":%.1f},"
-        "\"actuators\":{\"heater_relay\":%s,\"ph_pump_relay\":%s},"
-        "\"gatekeeper\":{"
-            "\"heater_lockout\":%s,"
-            "\"ph_pump_lockout\":%s,"
-            "\"thermal_runaway\":%s,"
-            "\"classification\":\"%s\","
-            "\"confidence\":%.4f"
-        "},"
-        "\"diagnostics\":{"
-            "\"temperature\":{\"fault_detected\":%s,\"imputed\":%s},"
-            "\"ph\":{\"fault_detected\":%s,\"imputed\":%s},"
-            "\"tds\":{\"fault_detected\":%s,\"imputed\":%s}"
-        "},"
-        "\"timing_ms\":{\"dsp\":%d,\"classification\":%d},"
-        "\"ml_confidence\":{\"normal\":%.4f,\"temp_fault\":%.4f,\"ph_fault\":%.4f,\"tds_fault\":%.4f},"
-        "\"target_params\":{\"target_temp\":%.2f,\"target_ph\":%.2f,\"target_tds\":%d}"
-        "}",
-        sysConfig.device_uid,
-        sysConfig.tank_id,
-        sys_status,
-        clean_temp, clean_ph, clean_tds,
-        raw_temp, raw_ph, raw_tds,
-        delta_temp, delta_ph, delta_tds,
-        heater_active ? "true" : "false",
-        pump_active ? "true" : "false",
-        heater_lockout ? "true" : "false",
-        pump_lockout ? "true" : "false",
-        ml.thermal_runaway ? "true" : "false",
-        ml.classification,
-        ml.confidence,
-        ml.temp_fault ? "true" : "false", ml.temp_fault ? "true" : "false",
-        ml.ph_fault ? "true" : "false", ml.ph_fault ? "true" : "false",
-        ml.tds_fault ? "true" : "false", ml.tds_fault ? "true" : "false",
-        ml.dsp_ms, ml.infer_ms,
-        ml.normal_conf, ml.temp_conf, ml.ph_conf, ml.tds_conf,
-        sysConfig.target_temp_c, sysConfig.target_ph, sysConfig.target_tds_ppm
-    );
-
-    int httpResponseCode = http.POST(json_buffer);
-    bool sync_success = false;
-    if (httpResponseCode > 0) {
-        if (httpResponseCode == 200 || httpResponseCode == 201) {
-            sync_success = true;
-        }
-        String response = http.getString();
-        
-        // Parse downlink target setpoints
-        int tIdx = response.indexOf("\"target_temp\":");
-        if (tIdx > 0) {
-            float new_temp = response.substring(tIdx + 14).toFloat();
-            if (new_temp >= 18.0f && new_temp <= 34.0f && new_temp != sysConfig.target_temp_c) {
-                sysConfig.target_temp_c = new_temp;
-                prefs.begin("aquaguard", false);
-                prefs.putFloat("target_temp", sysConfig.target_temp_c);
-                prefs.end();
-                Serial.printf("📥 [DOWNLINK] Target Temp updated from Cloud: %.2f°C\n", sysConfig.target_temp_c);
-            }
-        }
-
-        // Parse downlink fault clearance command (e.g. from Mobile App)
-        if (response.indexOf("\"clear_lockout\":true") >= 0 || response.indexOf("\"clear_lockout\": true") >= 0) {
-            clearFaultLockouts();
-            Serial.println("📱 [REMOTE CLOUD] User cleared fault via Mobile App. Normal control resumed!");
-        }
-    }
-    http.end();
-    return sync_success;
-}
-
-// ==============================================================================
-// 🚀 ARDUINO SETUP
+// SETUP
 // ==============================================================================
 void setup() {
-    Serial.begin(115200);
-    delay(1000);
-
-    // Initialize physical I2C OLED display or fallback to Serial
-    initDisplay();
-
-    Serial.println("\n========================================================");
-    Serial.println("  🐟 AquaGuard Autonomous Edge TinyML IoT Firmware");
-    Serial.println("  Hardware: ESP32-S3 / ESP32 DevKit");
-    Serial.println("  Edge Neural Runtime: INT8 TinyML Rate-of-Change");
-    Serial.println("========================================================");
-
-    // 1. Generate unique hardware UID from chip MAC address
-    uint8_t mac[6];
-    WiFi.macAddress(mac);
-    snprintf(sysConfig.device_uid, sizeof(sysConfig.device_uid), "AG-ESP32-%02X%02X%02X", mac[3], mac[4], mac[5]);
-    Serial.printf("[SYSTEM] Device Hardware UID: %s\n", sysConfig.device_uid);
-
-    // 2. Initialize NVS Flash and Load Persistent Targets
-    prefs.begin("aquaguard", false);
-    sysConfig.target_temp_c  = prefs.getFloat("target_temp", DEFAULT_TARGET_TEMP_C);
-    sysConfig.target_ph      = prefs.getFloat("target_ph", DEFAULT_TARGET_PH);
-    sysConfig.target_tds_ppm = prefs.getInt("target_tds", DEFAULT_TARGET_TDS_PPM);
-    prefs.getString("wifi_ssid", sysConfig.wifi_ssid, sizeof(sysConfig.wifi_ssid));
-    prefs.getString("wifi_pass", sysConfig.wifi_pass, sizeof(sysConfig.wifi_pass));
-    prefs.getString("server_url", sysConfig.server_url, sizeof(sysConfig.server_url));
-    prefs.getString("tank_id", sysConfig.tank_id, sizeof(sysConfig.tank_id));
-    prefs.end();
-
-    if (strlen(sysConfig.server_url) == 0) {
-        strncpy(sysConfig.server_url, DEFAULT_SERVER_URL, sizeof(sysConfig.server_url));
-    }
-
-    // 3. Configure GPIO Pin Modes
+    // 1. MANDATORY GLITCH-FREE ACTIVE-LOW BOOT ORDER (HIGH BEFORE OUTPUT)
+    digitalWrite(PIN_RELAY_HEATER, RELAY_OFF);
+    digitalWrite(PIN_RELAY_PUMP,   RELAY_OFF);
     pinMode(PIN_RELAY_HEATER, OUTPUT);
-    pinMode(PIN_RELAY_PUMP, OUTPUT);
-    digitalWrite(PIN_RELAY_HEATER, RELAY_SAFE_OFF);
-    digitalWrite(PIN_RELAY_PUMP, RELAY_SAFE_OFF);
+    pinMode(PIN_RELAY_PUMP,   OUTPUT);
 
-    pinMode(PIN_TDS_VCC_GATE, OUTPUT);
-    digitalWrite(PIN_TDS_VCC_GATE, LOW);
+    // Ensure TDS sensor power starts OFF
+    digitalWrite(PIN_TDS_PWR, LOW);
+    pinMode(PIN_TDS_PWR, OUTPUT);
 
-    pinMode(PIN_BUTTON_RESET, INPUT_PULLUP);
-    analogSetPinAttenuation(PIN_PH_ADC, ADC_11db);
+    Serial.begin(115200);
+    delay(400);
+
+    // 2. Buttons (diagonal wiring to GND, internal pull-ups)
+    pinMode(PIN_BTN_OK,   INPUT_PULLUP);
+    pinMode(PIN_BTN_MODE, INPUT_PULLUP);
+    pinMode(PIN_BTN_STOP, INPUT_PULLUP);
+
+    // 3. ADC1 factory-calibrated attenuation for GPIO 34 (pH) & GPIO 35 (TDS)
+    analogSetPinAttenuation(PIN_PH_ADC,  ADC_11db);
     analogSetPinAttenuation(PIN_TDS_ADC, ADC_11db);
 
+    // 4. Start DS18B20 1-Wire bus
     tempSensors.begin();
 
-    // 4. Check if Reset Button is held on Boot (force Wi-Fi reconfiguration)
-    bool force_reset = (digitalRead(PIN_BUTTON_RESET) == LOW);
-    if (force_reset) {
-        Serial.println("🔘 [RESET] Tactile button pressed on boot: Clearing Wi-Fi configuration...");
-        prefs.begin("aquaguard", false);
-        prefs.remove("wifi_ssid");
-        prefs.remove("wifi_pass");
-        prefs.end();
-        sysConfig.wifi_ssid[0] = '\0';
-    }
+    // 5. Generate unique hardware UID from chip eFuse MAC (no Wi-Fi required)
+    uint64_t chipMac = ESP.getEfuseMac();
+    snprintf(sysConfig.device_uid, sizeof(sysConfig.device_uid),
+             "AG-ESP32-%02X%02X%02X",
+             (uint8_t)(chipMac >> 24), (uint8_t)(chipMac >> 32), (uint8_t)(chipMac >> 40));
 
-    // 5. Connect to Wi-Fi or Start Captive Portal
-    if (strlen(sysConfig.wifi_ssid) == 0) {
-        // No Wi-Fi credentials in flash -> Enter SoftAP Captive Portal
-        char ap_name[32];
-        snprintf(ap_name, sizeof(ap_name), "AquaGuard-Setup-%02X%02X", mac[4], mac[5]);
-        startCaptivePortal(ap_name);
-        return;
-    }
+    // 6. Load NVS calibration & targets
+    loadFromNVS();
 
-    Serial.printf("[WIFI] Connecting to %s ...\n", sysConfig.wifi_ssid);
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(sysConfig.wifi_ssid, sysConfig.wifi_pass);
-    int retries = 0;
-    while (WiFi.status() != WL_CONNECTED && retries < 20) {
-        delay(250);
-        Serial.print(".");
-        retries++;
-    }
+    // 7. Init OLED display
+    initDisplay();
 
-    if (WiFi.status() == WL_CONNECTED) {
-        Serial.printf("\n✅ [WIFI] Connected! Device Local IP: %s\n", WiFi.localIP().toString().c_str());
-        // Print and display Registration QR code for user to scan with app
-        displayRegistrationQrCode(sysConfig.device_uid);
-    } else {
-        Serial.println("\n🌐 [OFFLINE RESILIENCE] Wi-Fi connection timed out. Operating in 100% Autonomous Edge Mode!");
-    }
+    // 8. Print startup banner
+    Serial.println("\n==============================================================");
+    Serial.println("  AquaGuard AI — ESP32 MD0935 Dual-Breadboard Firmware");
+    Serial.printf ("  Device UID : %s\n", sysConfig.device_uid);
+    Serial.printf ("  Dry-Run    : %s\n", DRY_RUN_TEST_MODE ? "ON (USB-only safe bench mode)" : "OFF (Live Tank)");
+    Serial.printf ("  Wi-Fi      : %s\n", ENABLE_WIFI ? "ENABLED" : "DISABLED (Phase 1 offline test)");
+    Serial.printf ("  TinyML     : %s\n", ENABLE_TINYML ? "ENABLED (INT8 3-delta Gatekeeper)" : "DISABLED");
+    Serial.println("  Pins       : H=D26 P=D27 DS18B20=D4 TDS_PWR=D25");
+    Serial.println("               pH=D34 TDS=D35 OLED=D21/D22");
+    Serial.println("               BTN1=D33 BTN2=D32 BTN3=D19");
+    Serial.println("==============================================================");
+    printCalibrationSummary();
+    printBenchMenu();
+
+    renderOLED();
 }
 
 // ==============================================================================
-// 🔄 MAIN LOOP
+// MAIN LOOP (NON-BLOCKING)
 // ==============================================================================
 void loop() {
-    // ── If in Provisioning Mode, handle Captive Portal HTTP/DNS requests ──
-    if (in_provisioning_mode) {
-        dnsServer.processNextRequest();
-        server.handleClient();
-        delay(10);
-        return;
-    }
+    pollAllButtons();
+    handleSerialCommands();
+    updatePumpPulseTimer();
 
-    // ── Physical Enclosure Button: Short-press clears fault lockout ──
-    if (digitalRead(PIN_BUTTON_RESET) == LOW) {
-        delay(50); // Debounce
-        if (digitalRead(PIN_BUTTON_RESET) == LOW) {
-            clearFaultLockouts();
-            delay(500); // Wait for release
+    unsigned long now = millis();
+
+    // Handle 15-second live sensor self-check countdown
+    if (currentMode == MODE_SELF_CHECK) {
+        int elapsed = (int)((now - self_check_start_ms) / 1000UL);
+        if (elapsed != self_check_last_sec) {
+            self_check_last_sec = elapsed;
+            lastRaw = acquireSensorsSequential();
+            printSensorReport(lastRaw);
+            renderOLED();
         }
-    }
-
-    // ── Serial Benchtop Demonstration Fault Injection & Control ──
-    if (Serial.available()) {
-        char cmd = Serial.read();
-        if (cmd == 'T' || cmd == 't') { sim_temp = Serial.parseFloat(); Serial.printf(">>> [INJECTION] Temp: %.2f°C\n", sim_temp); }
-        else if (cmd == 'P' || cmd == 'p') { sim_ph = Serial.parseFloat(); Serial.printf(">>> [INJECTION] pH: %.2f\n", sim_ph); }
-        else if (cmd == 'D' || cmd == 'd') { sim_tds = Serial.parseFloat(); Serial.printf(">>> [INJECTION] TDS: %.1f ppm\n", sim_tds); }
-        else if (cmd == 'C' || cmd == 'c') { clearFaultLockouts(); }
-    }
-
-    // ── 1. Acquire Sensor Readings ──
-    float current_temp = readWaterTemperature();
-    float current_ph   = readWaterPh();
-    float current_tds  = readWaterTds(current_temp);
-
-    // ── 2. First Boot Baseline Reference Anchor ──
-    if (first_reading) {
-        prev_temp = current_temp;
-        prev_ph   = current_ph;
-        prev_tds  = current_tds;
-        first_reading = false;
-        Serial.println("[BOOT] Sensor baseline established. Running 1 Hz TinyML loop.");
-        delay(SENSOR_SAMPLE_INTERVAL_MS);
+        if (elapsed >= FAULT_SELF_CHECK_SEC) {
+            if (lastRaw.temp_valid) {
+                active_fault_count = 0;
+                health_score = 100;
+                Serial.println("[SELF-CHECK] PASSED! Resuming NORMAL mode.");
+                enterMode(MODE_NORMAL, "15s self-check passed");
+            } else {
+                Serial.println("[SELF-CHECK] FAILED (DS18B20 invalid). Returning to FAULT mode.");
+                enterMode(MODE_FAULT, "Self-check failed");
+            }
+        }
         return;
     }
 
-    // ── 3. 1-Second Temporal Rate of Change (Deltas) ──
-    float delta_temp = current_temp - prev_temp;
-    float delta_ph   = current_ph   - prev_ph;
-    float delta_tds  = current_tds  - prev_tds;
+    // 1 Hz measurement + TinyML cycle
+    if ((now - last_cycle_ms) >= SENSOR_CYCLE_INTERVAL_MS) {
+        last_cycle_ms = now;
 
-    // ── 4. Edge Impulse INT8 TinyML Neural Gatekeeper ──
-    GatekeeperOutput ml = runTinyMLGatekeeper(delta_temp, delta_ph, delta_tds, current_temp);
+        lastRaw = acquireSensorsSequential();
 
-    // ── 5. Data Imputation for Verified Actuator Safety ──
-    float clean_temp = ml.temp_fault ? prev_temp : current_temp;
-    float clean_ph   = ml.ph_fault   ? prev_ph   : current_ph;
-    float clean_tds  = ml.tds_fault  ? prev_tds  : current_tds;
+        if (currentMode == MODE_NORMAL) {
+            if (!lastRaw.temp_valid && !DRY_RUN_TEST_MODE) {
+                heater_lockout = true;
+                active_fault_count = 1;
+                health_score = 35;
+                enterMode(MODE_FAULT, "DS18B20 disconnected/invalid reading");
+                return;
+            }
 
-    if (!ml.temp_fault) prev_temp = current_temp;
-    if (!ml.ph_fault)   prev_ph   = current_ph;
-    if (!ml.tds_fault)  prev_tds  = current_tds;
+            if (first_reading) {
+                if (!lastRaw.temp_valid) {
+                    Serial.println("[BOOT] Waiting for valid DS18B20 reading before anchoring baseline...");
+                    printSensorReport(lastRaw);
+                    renderOLED();
+                    return;
+                }
+                prev_temp = lastRaw.temp_c;
+                prev_ph   = lastRaw.ph;
+                prev_tds  = lastRaw.tds_ppm;
+                last_delta_temp = 0.0f;
+                last_delta_ph   = 0.0f;
+                last_delta_tds  = 0.0f;
+                first_reading = false;
+                Serial.printf("[BOOT] Baseline anchored at T=%.2f°C, pH=%.2f, TDS=%.0f ppm. 1 Hz TinyML started.\n",
+                              prev_temp, prev_ph, prev_tds);
+                printSensorReport(lastRaw);
+                renderOLED();
+                return;
+            }
 
-    // ── 6. Closed-Loop Actuator Regulation ──
-    executeAutonomousActuation(clean_temp, clean_ph, ml);
+            float curTemp = lastRaw.temp_valid ? lastRaw.temp_c : prev_temp;
+            last_delta_temp = curTemp - prev_temp;
+            last_delta_ph   = lastRaw.ph - prev_ph;
+            last_delta_tds  = lastRaw.tds_ppm - prev_tds;
 
-    // ── 7. Push Telemetry to Cloud VPS & Ingest Downlink Targets ──
-    bool cloud_online = syncWithCloudGateway(clean_temp, clean_ph, clean_tds,
-                                             current_temp, current_ph, current_tds,
-                                             delta_temp, delta_ph, delta_tds,
-                                             ml);
+            lastMl = runTinyMLGatekeeper(last_delta_temp, last_delta_ph, last_delta_tds,
+                                         curTemp, lastRaw.temp_valid);
 
-    // ── 8. Render Real-Time IoT Display & Serial Dashboard ──
-    renderLiveDisplayDashboard(clean_temp, clean_ph, clean_tds,
-                               delta_temp, delta_ph, delta_tds,
-                               ml, cloud_online);
+            float cleanTemp = lastMl.temp_fault ? prev_temp : curTemp;
+            float cleanPh   = lastMl.ph_fault   ? prev_ph   : lastRaw.ph;
+            if (!lastMl.temp_fault && lastRaw.temp_valid) prev_temp = curTemp;
+            if (!lastMl.ph_fault)  prev_ph  = lastRaw.ph;
+            if (!lastMl.tds_fault) prev_tds = lastRaw.tds_ppm;
 
-    delay(SENSOR_SAMPLE_INTERVAL_MS);
+            active_fault_count = (lastMl.temp_fault ? 1 : 0) + (lastMl.ph_fault ? 1 : 0) + (lastMl.tds_fault ? 1 : 0);
+            if (!lastRaw.temp_valid) active_fault_count++;
+            health_score = max(0, min(100, (int)roundf(lastMl.normal_conf * 100.0f)));
+
+            runClosedLoopActuators(cleanTemp, cleanPh, lastMl);
+
+            printSensorReport(lastRaw);
+            printTinyMLReport(lastMl, last_delta_temp, last_delta_ph, last_delta_tds);
+        }
+
+        renderOLED();
+    }
 }
